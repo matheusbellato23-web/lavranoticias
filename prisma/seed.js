@@ -33,44 +33,37 @@ async function main() {
   // 2. Categories
   const categoriesData = [
     { name: 'Todas as Notícias', slug: 'todas-as-noticias', order: 0 },
-    { name: 'Bairro', slug: 'bairro', order: 1 },
-    { name: 'Geral', slug: 'geral', order: 2 },
-    { name: 'Segurança', slug: 'seguranca', order: 3 },
-    { name: 'Trânsito', slug: 'transito', order: 4 },
-    { name: 'Obras', slug: 'obras', order: 5 },
-    { name: 'Saúde', slug: 'saude', order: 6 },
-    { name: 'Educação', slug: 'educacao', order: 7 },
-    { name: 'Transporte', slug: 'transporte', order: 8 },
-    { name: 'Limpeza', slug: 'limpeza', order: 9 },
-    { name: 'Iluminação', slug: 'iluminacao', order: 10 },
-    { name: 'Prefeitura', slug: 'prefeitura', order: 11 },
-    { name: 'Comércio', slug: 'comercio', order: 12 },
-    { name: 'Eventos', slug: 'eventos', order: 13 },
-    { name: 'Esporte', slug: 'esporte', order: 14 },
-    { name: 'Cultura', slug: 'cultura', order: 15 },
-    { name: 'Reclamações', slug: 'reclamacoes', order: 16 },
-    { name: 'Histórias', slug: 'historias', order: 17 },
+    { name: 'Bairro (Lavras)', slug: 'bairro', order: 1 },
+    { name: 'Geral (São Paulo e Brasil)', slug: 'geral', order: 2 },
+    { name: 'Defesa Civil e Segurança', slug: 'seguranca', order: 3 },
+    { name: 'Trânsito (Guarulhos e Alto Tietê)', slug: 'transito', order: 4 },
+    { name: 'Obras e Zeladoria', slug: 'obras', order: 5 },
+    { name: 'Transporte', slug: 'transporte', order: 6 },
+    { name: 'Turismo e Gastronomia', slug: 'turismo-e-gastronomia', order: 7 },
+    { name: 'Vagas de Emprego e Concursos', slug: 'vagas-de-emprego-e-concursos', order: 8 },
+    { name: 'Saúde', slug: 'saude', order: 9 },
+    { name: 'Educação', slug: 'educacao', order: 10 },
+    { name: 'Limpeza', slug: 'limpeza', order: 11 },
+    { name: 'Iluminação', slug: 'iluminacao', order: 12 },
+    { name: 'Prefeitura', slug: 'prefeitura', order: 13 },
+    { name: 'Comércio', slug: 'comercio', order: 14 },
+    { name: 'Eventos', slug: 'eventos', order: 15 },
+    { name: 'Esporte', slug: 'esporte', order: 16 },
+    { name: 'Cultura', slug: 'cultura', order: 17 },
+    { name: 'Reclamações', slug: 'reclamacoes', order: 18 },
+    { name: 'Histórias', slug: 'historias', order: 19 },
   ]
 
-  const existingCategories = await prisma.category.count()
   const categories = {}
-  if (existingCategories === 0) {
-    for (const cat of categoriesData) {
-      const created = await prisma.category.upsert({
-        where: { slug: cat.slug },
-        update: { name: cat.name, order: cat.order },
-        create: cat,
-      })
-      categories[cat.slug] = created
-    }
-    console.log(`✅ ${categoriesData.length} categories synced`)
-  } else {
-    const allCats = await prisma.category.findMany()
-    for (const cat of allCats) {
-      categories[cat.slug] = cat
-    }
-    console.log(`⏭️ Categories already present (${existingCategories}), skipping overwrite`)
+  for (const cat of categoriesData) {
+    const synced = await prisma.category.upsert({
+      where: { slug: cat.slug },
+      update: { name: cat.name, order: cat.order },
+      create: cat,
+    })
+    categories[cat.slug] = synced
   }
+  console.log(`✅ ${categoriesData.length} categories synced/upserted`)
 
   // Always ensure "Todas as Notícias" master category exists (order: 0)
   const todasCat = await prisma.category.upsert({

@@ -17,8 +17,10 @@ import {
   X,
   Newspaper,
   BarChart3,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 const NAV_ITEMS = [
   { label: 'Visão Geral', href: '/admin', icon: LayoutDashboard },
@@ -36,7 +38,27 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
   const pathname = usePathname()
   const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   const isLoginPage = pathname === '/admin/login'
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('admin_sidebar_collapsed')
+      if (saved !== null) {
+        setCollapsed(saved === 'true')
+      }
+    } catch {}
+  }, [])
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('admin_sidebar_collapsed', String(next))
+      } catch {}
+      return next
+    })
+  }
 
   const handleLogout = async () => {
     try {
@@ -70,29 +92,43 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-300 flex flex-col justify-between transition-transform duration-300 md:static md:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-40 bg-slate-900 text-slate-300 flex flex-col justify-between transition-all duration-300 md:static ${
+          collapsed ? 'md:w-16' : 'md:w-64'
+        } ${
+          mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full md:translate-x-0'
         }`}
       >
         <div>
           {/* Brand */}
-          <div className="p-5 border-b border-slate-800 flex items-center justify-between">
-            <Link href="/admin" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center font-bold text-xs">
+          <div
+            className={`p-4 border-b border-slate-800 flex items-center ${
+              collapsed ? 'justify-center' : 'justify-between'
+            }`}
+          >
+            <Link
+              href="/admin"
+              className="flex items-center gap-2.5"
+              title="Lavras Notícias — Painel"
+            >
+              <div className="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-sm">
                 LN
               </div>
-              <div>
-                <div className="flex items-baseline leading-none">
-                  <span className="font-archivo-black text-base text-white">LAVRAS</span>
-                  <span className="font-archivo-black text-base text-primary ml-1">PAINEL</span>
+              {!collapsed && (
+                <div className="overflow-hidden">
+                  <div className="flex items-baseline leading-none">
+                    <span className="font-archivo-black text-base text-white">LAVRAS</span>
+                    <span className="font-archivo-black text-base text-primary ml-1">PAINEL</span>
+                  </div>
+                  <span className="text-[10px] text-slate-400 font-archivo truncate block">
+                    Gestor Editorial
+                  </span>
                 </div>
-                <span className="text-[10px] text-slate-400 font-archivo">Gestor Editorial</span>
-              </div>
+              )}
             </Link>
           </div>
 
           {/* Nav List */}
-          <nav className="p-3 space-y-1">
+          <nav className="p-2 space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon
               const isActive = pathname === item.href
@@ -101,14 +137,19 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-archivo font-semibold transition-colors ${
+                  title={collapsed ? item.label : undefined}
+                  className={`flex items-center rounded-lg text-xs font-archivo font-semibold transition-colors ${
+                    collapsed
+                      ? 'justify-center p-2.5'
+                      : 'gap-3 px-3 py-2.5'
+                  } ${
                     isActive
                       ? 'bg-primary text-white shadow-sm'
                       : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                   }`}
                 >
-                  <Icon size={16} />
-                  <span>{item.label}</span>
+                  <Icon size={18} className="shrink-0" />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
                 </Link>
               )
             })}
@@ -116,25 +157,49 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
         </div>
 
         {/* Footer Sidebar Actions */}
-        <div className="p-3 border-t border-slate-800 space-y-1">
+        <div className="p-2 border-t border-slate-800 space-y-1">
           <Link
             href="/"
             target="_blank"
-            className="flex items-center justify-between px-3 py-2 rounded text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+            title={collapsed ? 'Ver Site Público' : undefined}
+            className={`flex items-center rounded text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition-colors ${
+              collapsed ? 'justify-center p-2' : 'justify-between px-3 py-2'
+            }`}
           >
-            <span className="flex items-center gap-2">
-              <Newspaper size={15} />
-              <span>Ver Site Público</span>
+            <span className="flex items-center gap-2.5">
+              <Newspaper size={16} className="shrink-0" />
+              {!collapsed && <span>Ver Site Público</span>}
             </span>
-            <ExternalLink size={12} />
+            {!collapsed && <ExternalLink size={12} />}
           </Link>
 
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded text-xs text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 transition-colors text-left"
+            title={collapsed ? 'Encerrar Sessão' : undefined}
+            className={`w-full flex items-center rounded text-xs text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 transition-colors ${
+              collapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2 text-left'
+            }`}
           >
-            <LogOut size={15} />
-            <span>Encerrar Sessão</span>
+            <LogOut size={16} className="shrink-0" />
+            {!collapsed && <span>Encerrar Sessão</span>}
+          </button>
+
+          {/* Botão Recolher / Expandir Menu (estilo clássico WordPress) */}
+          <button
+            onClick={toggleCollapsed}
+            title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+            className={`hidden md:flex w-full items-center rounded text-xs text-slate-400 hover:bg-slate-800 hover:text-white transition-colors border-t border-slate-800/80 pt-2 ${
+              collapsed ? 'justify-center p-2' : 'gap-2 px-3 py-2 text-left'
+            }`}
+          >
+            {collapsed ? (
+              <ChevronRight size={16} className="shrink-0 text-slate-300" />
+            ) : (
+              <>
+                <ChevronLeft size={16} className="shrink-0 text-slate-300" />
+                <span className="text-[11px] font-medium">Recolher menu</span>
+              </>
+            )}
           </button>
         </div>
       </aside>
