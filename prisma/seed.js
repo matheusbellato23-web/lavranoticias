@@ -30,28 +30,62 @@ async function main() {
   })
   console.log('✅ Admin user ready: admin@lavrasnoticias.com / admin123')
 
-  // 2. Categories
+  // 2. Categories — Substituição exata conforme solicitado pela redação
+  const renames = [
+    { from: 'bairro', to: 'lavras', name: 'Lavras', order: 1 },
+    { from: 'geral', to: 'sp-e-brasil', name: 'SP e Brasil', order: 2 },
+    { from: 'seguranca', to: 'seguranca-e-defesa-civil', name: 'Segurança e Defesa Civil', order: 3 },
+    { from: 'transito', to: 'guarulhos-e-alto-tiete', name: 'Guarulhos e Alto Tietê', order: 4 },
+    { from: 'obras', to: 'obras-e-zeladoria', name: 'Obras e Zeladoria', order: 5 },
+    { from: 'transporte', to: 'turismo-e-gastronomia', name: 'Turismo e Gastronomia', order: 8 },
+    { from: 'limpeza', to: 'meio-ambiente', name: 'Meio Ambiente', order: 9 },
+    { from: 'comercio', to: 'social', name: 'Social', order: 10 },
+    { from: 'eventos', to: 'lazer-e-eventos', name: 'Lazer e Eventos', order: 11 },
+    { from: 'cultura', to: 'arte-e-cultura', name: 'Arte e Cultura', order: 13 },
+    { from: 'reclamacoes', to: 'denuncias', name: 'Denúncias', order: 14 },
+    { from: 'historias', to: 'mundo', name: 'Mundo', order: 15 },
+  ]
+
+  for (const r of renames) {
+    const existingFrom = await prisma.category.findUnique({ where: { slug: r.from } })
+    if (!existingFrom) continue
+
+    const existingTo = await prisma.category.findUnique({ where: { slug: r.to } })
+    if (existingTo && existingTo.id !== existingFrom.id) {
+      await prisma.post.updateMany({
+        where: { categoryId: existingFrom.id },
+        data: { categoryId: existingTo.id },
+      })
+      await prisma.category.delete({ where: { id: existingFrom.id } })
+      await prisma.category.update({
+        where: { id: existingTo.id },
+        data: { name: r.name, order: r.order },
+      })
+    } else {
+      await prisma.category.update({
+        where: { id: existingFrom.id },
+        data: { name: r.name, slug: r.to, order: r.order },
+      })
+    }
+  }
+
   const categoriesData = [
     { name: 'Todas as Notícias', slug: 'todas-as-noticias', order: 0 },
-    { name: 'Bairro (Lavras)', slug: 'bairro', order: 1 },
-    { name: 'Geral (São Paulo e Brasil)', slug: 'geral', order: 2 },
-    { name: 'Defesa Civil e Segurança', slug: 'seguranca', order: 3 },
-    { name: 'Trânsito (Guarulhos e Alto Tietê)', slug: 'transito', order: 4 },
-    { name: 'Obras e Zeladoria', slug: 'obras', order: 5 },
-    { name: 'Transporte', slug: 'transporte', order: 6 },
-    { name: 'Turismo e Gastronomia', slug: 'turismo-e-gastronomia', order: 7 },
-    { name: 'Vagas de Emprego e Concursos', slug: 'vagas-de-emprego-e-concursos', order: 8 },
-    { name: 'Saúde', slug: 'saude', order: 9 },
-    { name: 'Educação', slug: 'educacao', order: 10 },
-    { name: 'Limpeza', slug: 'limpeza', order: 11 },
-    { name: 'Iluminação', slug: 'iluminacao', order: 12 },
-    { name: 'Prefeitura', slug: 'prefeitura', order: 13 },
-    { name: 'Comércio', slug: 'comercio', order: 14 },
-    { name: 'Eventos', slug: 'eventos', order: 15 },
-    { name: 'Esporte', slug: 'esporte', order: 16 },
-    { name: 'Cultura', slug: 'cultura', order: 17 },
-    { name: 'Reclamações', slug: 'reclamacoes', order: 18 },
-    { name: 'Histórias', slug: 'historias', order: 19 },
+    { name: 'Lavras', slug: 'lavras', order: 1 },
+    { name: 'SP e Brasil', slug: 'sp-e-brasil', order: 2 },
+    { name: 'Segurança e Defesa Civil', slug: 'seguranca-e-defesa-civil', order: 3 },
+    { name: 'Guarulhos e Alto Tietê', slug: 'guarulhos-e-alto-tiete', order: 4 },
+    { name: 'Obras e Zeladoria', slug: 'obras-e-zeladoria', order: 5 },
+    { name: 'Saúde', slug: 'saude', order: 6 },
+    { name: 'Educação', slug: 'educacao', order: 7 },
+    { name: 'Turismo e Gastronomia', slug: 'turismo-e-gastronomia', order: 8 },
+    { name: 'Meio Ambiente', slug: 'meio-ambiente', order: 9 },
+    { name: 'Social', slug: 'social', order: 10 },
+    { name: 'Lazer e Eventos', slug: 'lazer-e-eventos', order: 11 },
+    { name: 'Esporte', slug: 'esporte', order: 12 },
+    { name: 'Arte e Cultura', slug: 'arte-e-cultura', order: 13 },
+    { name: 'Denúncias', slug: 'denuncias', order: 14 },
+    { name: 'Mundo', slug: 'mundo', order: 15 },
   ]
 
   const categories = {}

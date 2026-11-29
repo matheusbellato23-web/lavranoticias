@@ -16,13 +16,50 @@ interface CategoryPageProps {
   }
 }
 
-export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
-  const category = await prisma.category.findUnique({
-    where: { slug: params.slug },
+const SLUG_ALIASES: Record<string, string> = {
+  bairro: 'lavras',
+  lavras: 'bairro',
+  geral: 'sp-e-brasil',
+  'sp-e-brasil': 'geral',
+  'sao-paulo-e-brasil': 'sp-e-brasil',
+  seguranca: 'seguranca-e-defesa-civil',
+  'seguranca-e-defesa-civil': 'seguranca',
+  transito: 'guarulhos-e-alto-tiete',
+  'guarulhos-e-alto-tiete': 'transito',
+  obras: 'obras-e-zeladoria',
+  'obras-e-zeladoria': 'obras',
+  transporte: 'turismo-e-gastronomia',
+  limpeza: 'meio-ambiente',
+  'meio-ambiente': 'limpeza',
+  comercio: 'social',
+  social: 'comercio',
+  eventos: 'lazer-e-eventos',
+  'lazer-e-eventos': 'eventos',
+  cultura: 'arte-e-cultura',
+  'arte-e-cultura': 'cultura',
+  reclamacoes: 'denuncias',
+  denuncias: 'reclamacoes',
+  historias: 'mundo',
+  mundo: 'historias',
+}
+
+async function findCategoryBySlug(slug: string) {
+  const candidate = SLUG_ALIASES[slug]
+  return prisma.category.findFirst({
+    where: {
+      OR: [
+        { slug },
+        ...(candidate ? [{ slug: candidate }] : []),
+      ],
+    },
   })
+}
+
+export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
+  const category = await findCategoryBySlug(params.slug)
 
   if (!category) {
-    return { title: 'Categoria não encontrada — Lavras Notícia' }
+    return { title: 'Categoria não encontrada — Lavras Notícias' }
   }
 
   const desc = `Notícias de ${category.name} no ${SITE_NAME}, portal comunitário do bairro Lavras em Guarulhos (SP).`
@@ -53,9 +90,7 @@ export async function generateMetadata({ params }: CategoryPageProps): Promise<M
 }
 
 export default async function CategoryPage({ params }: CategoryPageProps) {
-  const category = await prisma.category.findUnique({
-    where: { slug: params.slug },
-  })
+  const category = await findCategoryBySlug(params.slug)
 
   if (!category) {
     notFound()
@@ -113,16 +148,16 @@ export default async function CategoryPage({ params }: CategoryPageProps) {
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-5">
           <Link
             href="/"
-            aria-label="Lavras Notícia — página inicial"
+            aria-label="Lavras Notícias — página inicial"
             className="flex items-center gap-3"
           >
             <img
-              src="/assets/logo-lavras.png"
-              alt="Logo Lavras"
+              src="/assets/logo-lavras-v2.png"
+              alt="Logo Lavras Notícias"
               className="h-14 w-auto"
             />
             <span className="font-display text-2xl uppercase sm:text-3xl text-foreground">
-              Lavras <span className="text-accent">Notícia</span>
+              Lavras <span className="text-accent">Notícias</span>
             </span>
           </Link>
         </div>
