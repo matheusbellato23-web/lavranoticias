@@ -497,7 +497,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
     editorProps: {
       attributes: {
         class:
-          'article-prose min-h-[420px] max-h-[680px] overflow-y-auto p-4 sm:p-5 focus:outline-none',
+          'article-prose min-h-[280px] sm:min-h-[420px] max-h-[55vh] sm:max-h-[680px] overflow-y-auto p-3 sm:p-5 focus:outline-none',
       },
       handlePaste: (_view, event) => {
         const clipboard = event.clipboardData
@@ -798,7 +798,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
   }
 
   const btnClass = (active: boolean) =>
-    `p-1.5 rounded text-xs transition-colors flex items-center justify-center ${
+    `p-2 sm:p-1.5 rounded text-xs transition-colors flex items-center justify-center ${
       active
         ? 'bg-primary text-white shadow-sm'
         : 'text-slate-700 hover:bg-slate-200/70'
@@ -807,7 +807,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
   return (
     <div className="rounded-xl border border-slate-300 bg-white overflow-visible shadow-sm">
       {/* Toolbar */}
-      <div className="border-b border-slate-200 bg-slate-50/95 p-2.5 rounded-t-xl space-y-2 sticky top-0 z-20">
+      <div className="border-b border-slate-200 bg-slate-50/95 p-2 sm:p-2.5 rounded-t-xl space-y-2 sticky top-14 md:top-0 z-20">
         {/* Linha 1: Undo/Redo, Bloco, Fonte, Tamanho, HTML */}
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -829,13 +829,13 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
             <Redo2 size={15} />
           </button>
 
-          <span className="h-5 w-px bg-slate-300 mx-0.5" />
+          <span className="h-5 w-px bg-slate-300 mx-0.5 hidden sm:inline-block" />
 
           <select
             aria-label="Estilo do texto"
             value={currentHeadingValue}
             onChange={(e) => handleHeadingChange(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-primary"
+            className="min-w-0 flex-1 sm:flex-initial rounded-md border border-slate-300 bg-white px-2 py-1.5 sm:py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-primary"
             title="Estilo / Título"
           >
             <option value="p">Parágrafo normal</option>
@@ -852,10 +852,10 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
               if (!v) editor.chain().focus().unsetFontFamily().run()
               else editor.chain().focus().setFontFamily(v).run()
             }}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:border-primary"
+            className="min-w-0 flex-1 sm:flex-initial rounded-md border border-slate-300 bg-white px-2 py-1.5 sm:py-1 text-xs font-medium text-slate-700 focus:outline-none focus:border-primary"
             title="Escolher fonte"
           >
-            <option value="">Fonte (Padrão Jornal)</option>
+            <option value="">Fonte (Padrão)</option>
             {FONT_FAMILIES.map((f) => (
               <option key={f.value} value={f.value}>
                 {f.label}
@@ -871,10 +871,10 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
               if (!v) (editor.chain().focus() as any).unsetFontSize().run()
               else (editor.chain().focus() as any).setFontSize(v).run()
             }}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:outline-none focus:border-primary"
+            className="min-w-0 flex-1 sm:flex-initial rounded-md border border-slate-300 bg-white px-2 py-1.5 sm:py-1 text-xs font-medium text-slate-700 focus:outline-none focus:border-primary"
             title="Tamanho do texto"
           >
-            <option value="">Tamanho (Padrão)</option>
+            <option value="">Tamanho</option>
             {FONT_SIZES.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
@@ -885,7 +885,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           <button
             type="button"
             onClick={() => setShowHtmlSource((s) => !s)}
-            className={`ml-auto px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 border ${
+            className={`sm:ml-auto px-2.5 py-1.5 sm:py-1 rounded text-[11px] font-bold flex items-center gap-1 border shrink-0 ${
               showHtmlSource
                 ? 'bg-slate-900 text-white border-slate-900'
                 : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
@@ -893,7 +893,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
             title="Alternar modo HTML"
           >
             <Code size={13} />
-            <span>{showHtmlSource ? 'Voltar ao Visual' : 'HTML'}</span>
+            <span>{showHtmlSource ? 'Visual' : 'HTML'}</span>
           </button>
         </div>
 
@@ -951,7 +951,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
               </button>
 
               {showColorMenu === 'text' && (
-                <div className="absolute left-0 top-full mt-1 z-30 w-48 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg space-y-2">
+                <div className="fixed inset-x-3 bottom-16 sm:bottom-auto sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-1 z-40 sm:w-48 rounded-lg border border-slate-200 bg-white p-3 sm:p-2.5 shadow-xl space-y-2">
                   <p className="text-[10px] font-bold uppercase text-slate-500">Cor da Letra</p>
                   <div className="flex flex-wrap gap-1.5">
                     {TEXT_COLORS.map((c) => (
@@ -1009,7 +1009,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
               </button>
 
               {showColorMenu === 'bg' && (
-                <div className="absolute left-0 top-full mt-1 z-30 w-48 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg space-y-2">
+                <div className="fixed inset-x-3 bottom-16 sm:bottom-auto sm:inset-auto sm:absolute sm:left-0 sm:top-full sm:mt-1 z-40 sm:w-48 rounded-lg border border-slate-200 bg-white p-3 sm:p-2.5 shadow-xl space-y-2">
                   <p className="text-[10px] font-bold uppercase text-slate-500">Cor de Fundo</p>
                   <div className="flex flex-wrap gap-1.5">
                     {BG_COLORS.map((c) => (
@@ -1270,13 +1270,13 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
                 )}
             </select>
 
-            <input
-              type="text"
-              placeholder="Legenda abaixo da foto..."
-              value={selectedImgAttrs.caption || ''}
-              onChange={(e) => updateSelectedImage({ caption: e.target.value || null })}
-              className="flex-1 min-w-[160px] rounded border border-blue-200 bg-white px-2.5 py-1 text-[11px] text-slate-700 focus:outline-none focus:border-primary"
-            />
+              <input
+                type="text"
+                placeholder="Legenda abaixo da foto..."
+                value={selectedImgAttrs.caption || ''}
+                onChange={(e) => updateSelectedImage({ caption: e.target.value || null })}
+                className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-blue-200 bg-white px-2.5 py-1.5 sm:py-1 text-xs sm:text-[11px] text-slate-700 focus:outline-none focus:border-primary"
+              />
 
             <button
               type="button"
@@ -1303,7 +1303,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
                   handleApplyLink(e)
                 }
               }}
-              className="flex-1 min-w-[200px] rounded border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-primary"
+              className="w-full sm:w-auto sm:flex-1 min-w-0 rounded border border-slate-300 bg-white px-3 py-2 sm:py-1.5 text-base sm:text-xs focus:outline-none focus:border-primary"
               autoFocus
             />
             <button
@@ -1434,7 +1434,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
                 />
               </label>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <input
                   type="text"
                   placeholder="Ou cole a URL da imagem (https://...)"
@@ -1446,12 +1446,12 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
                       handleInsertImageByUrl(e)
                     }
                   }}
-                  className="flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:border-primary"
+                  className="flex-1 min-w-0 w-full rounded border border-slate-300 px-2.5 py-2 sm:py-1.5 text-base sm:text-xs focus:outline-none focus:border-primary"
                 />
                 <button
                   type="button"
                   onClick={handleInsertImageByUrl}
-                  className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="rounded border border-slate-300 bg-slate-50 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
                 >
                   Inserir
                 </button>
@@ -1506,7 +1506,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
               </p>
             </div>
 
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-slate-100">
               <input
                 type="text"
                 placeholder="Cole link do YouTube, Shorts, Vimeo, Instagram ou URL .mp4"
@@ -1518,12 +1518,12 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
                     handleInsertVideoByUrl(e)
                   }
                 }}
-                className="flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:border-accent"
+                className="flex-1 min-w-0 w-full rounded border border-slate-300 px-2.5 py-2 sm:py-1.5 text-base sm:text-xs focus:outline-none focus:border-accent"
               />
               <button
                 type="button"
                 onClick={handleInsertVideoByUrl}
-                className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded border border-slate-300 bg-slate-50 px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 shrink-0"
               >
                 Inserir Vídeo
               </button>

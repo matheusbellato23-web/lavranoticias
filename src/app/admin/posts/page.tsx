@@ -195,7 +195,7 @@ export default function AdminPostsListPage() {
         <div className="w-full md:w-auto flex items-center border border-slate-300 rounded-lg overflow-hidden p-0.5 bg-slate-50 text-xs font-semibold">
           <button
             onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded ${
+            className={`flex-1 md:flex-initial px-3 py-2 md:py-1.5 rounded text-center ${
               statusFilter === 'all' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'
             }`}
           >
@@ -203,7 +203,7 @@ export default function AdminPostsListPage() {
           </button>
           <button
             onClick={() => setStatusFilter('published')}
-            className={`px-3 py-1.5 rounded ${
+            className={`flex-1 md:flex-initial px-3 py-2 md:py-1.5 rounded text-center ${
               statusFilter === 'published' ? 'bg-white shadow-sm text-emerald-700' : 'text-slate-500'
             }`}
           >
@@ -211,7 +211,7 @@ export default function AdminPostsListPage() {
           </button>
           <button
             onClick={() => setStatusFilter('draft')}
-            className={`px-3 py-1.5 rounded ${
+            className={`flex-1 md:flex-initial px-3 py-2 md:py-1.5 rounded text-center ${
               statusFilter === 'draft' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'
             }`}
           >
@@ -243,7 +243,104 @@ export default function AdminPostsListPage() {
             </Link>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Mobile Cards View */}
+          <div className="md:hidden divide-y divide-slate-100">
+            {filteredPosts.map((post) => (
+              <div key={post.id} className="p-3.5 space-y-2.5">
+                <div className="flex items-start gap-3">
+                  {post.coverImage && (
+                    <img
+                      src={post.coverImage}
+                      alt=""
+                      className="w-16 h-12 object-cover rounded bg-slate-100 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      href={`/admin/posts/${post.id}`}
+                      className="font-source-serif font-bold text-sm text-editorial-black hover:text-primary line-clamp-2 block"
+                    >
+                      {post.title}
+                    </Link>
+                    <span className="text-[11px] text-slate-400 block mt-0.5">
+                      {new Date(post.publishedAt).toLocaleDateString('pt-BR')}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {post.categories && post.categories.length > 0 ? (
+                    post.categories.map((c) => (
+                      <span
+                        key={c.id}
+                        className="font-bold text-[10px] text-primary uppercase bg-red-50 px-2 py-0.5 rounded"
+                      >
+                        {c.name}
+                      </span>
+                    ))
+                  ) : post.category ? (
+                    <span className="font-bold text-[10px] text-primary uppercase bg-red-50 px-2 py-0.5 rounded">
+                      {post.category.name}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleTogglePublish(post)}
+                      className={`text-[11px] font-bold px-2.5 py-1 rounded transition-colors ${
+                        post.published
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {post.published ? 'Publicado' : 'Rascunho'}
+                    </button>
+
+                    <button
+                      onClick={() => handleToggleFeatured(post)}
+                      className={`p-1.5 rounded transition-colors ${
+                        post.featured ? 'text-amber-500 bg-amber-50' : 'text-slate-300'
+                      }`}
+                      title="Destaque"
+                    >
+                      <Star size={15} fill={post.featured ? 'currentColor' : 'none'} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <Link
+                      href={`/noticia/${post.slug}`}
+                      target="_blank"
+                      className="p-2 text-slate-400 hover:text-blue-royal rounded hover:bg-slate-100"
+                      title="Ver no site"
+                    >
+                      <ExternalLink size={15} />
+                    </Link>
+                    <Link
+                      href={`/admin/posts/${post.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-blue-royal bg-blue-50 rounded"
+                    >
+                      <Edit size={13} />
+                      <span>Editar</span>
+                    </Link>
+                    <button
+                      onClick={() => handleDelete(post.id, post.title)}
+                      className="p-2 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
+                      title="Excluir"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-archivo uppercase text-[11px] tracking-wider">
                 <tr>
@@ -374,6 +471,7 @@ export default function AdminPostsListPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

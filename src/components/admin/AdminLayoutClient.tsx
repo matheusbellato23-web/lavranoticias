@@ -75,30 +75,41 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row overflow-x-hidden">
       {/* Mobile Header */}
-      <header className="md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-50">
+      <header className="md:hidden h-14 bg-slate-900 text-white px-4 flex items-center justify-between sticky top-0 z-40 shadow-sm shrink-0">
         <div className="flex items-center gap-2">
-          <span className="font-archivo-black text-lg text-white">LAVRAS</span>
-          <span className="font-archivo-black text-lg text-primary">ADMIN</span>
+          <span className="font-archivo-black text-base text-white">LAVRAS</span>
+          <span className="font-archivo-black text-base text-primary">ADMIN</span>
         </div>
         <button
+          type="button"
           onClick={() => setMobileOpen(!mobileOpen)}
-          className="p-1 rounded text-slate-300 hover:text-white"
+          aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
+          className="p-2 -mr-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
         >
           {mobileOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
       </header>
 
+      {/* Backdrop Mobile */}
+      {mobileOpen && (
+        <div
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 bg-slate-900 text-slate-300 flex flex-col justify-between transition-all duration-300 md:static ${
+        className={`fixed inset-y-0 left-0 z-50 bg-slate-900 text-slate-300 flex flex-col justify-between transition-all duration-300 md:static md:z-auto ${
           collapsed ? 'md:w-16' : 'md:w-64'
         } ${
-          mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full md:translate-x-0'
+          mobileOpen ? 'translate-x-0 w-72 max-w-[85vw] shadow-2xl' : '-translate-x-full md:translate-x-0'
         }`}
       >
-        <div>
+        <div className="overflow-y-auto">
           {/* Brand */}
           <div
             className={`p-4 border-b border-slate-800 flex items-center ${
@@ -107,6 +118,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
           >
             <Link
               href="/admin"
+              onClick={() => setMobileOpen(false)}
               className="flex items-center gap-2.5"
               title="Lavras Notícias — Painel"
             >
@@ -125,6 +137,15 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
                 </div>
               )}
             </Link>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              aria-label="Fechar menu"
+            >
+              <X size={18} />
+            </button>
           </div>
 
           {/* Nav List */}
@@ -205,7 +226,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden">
         {/* Top Navbar */}
         <div className="hidden md:flex items-center justify-between bg-white border-b border-slate-200 px-8 py-3.5 sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
@@ -239,7 +260,7 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
         </div>
 
         {/* Page Inner Content */}
-        <div className="p-4 sm:p-8 flex-1">
+        <div className="p-3 sm:p-6 md:p-8 flex-1">
           {children}
         </div>
       </main>
