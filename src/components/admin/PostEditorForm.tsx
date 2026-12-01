@@ -95,6 +95,9 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
   const storageKey = `lavras_post_draft_${initialData.id || 'new'}`
   const isMountedRef = useRef(false)
   const isAutoSavingRef = useRef(false)
+  const isSubmittingOrDoneRef = useRef(false)
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wasOfflineRef = useRef(false)
   const autoSavePromiseRef = useRef<Promise<string | null> | null>(null)
   const draftIdRef = useRef<string | null>(initialData.id || null)
   const lastServerSnapshotRef = useRef<string>('')
@@ -232,7 +235,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
 
   // Função de auto-salvamento de rascunho no servidor (published: false)
   const saveDraftToServer = useCallback(async (): Promise<string | null> => {
-    if (isAutoSavingRef.current || loading) return draftIdRef.current
+    if (isAutoSavingRef.current || isSubmittingOrDoneRef.current) return draftIdRef.current
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setAutoSaveStatus('offline')
       return draftIdRef.current
@@ -319,25 +322,39 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     const promise = run()
     autoSavePromiseRef.current = promise
     return promise
-  }, [loading, isEditing, initialData.published, content, title, buildPayload])
+  }, [isEditing, initialData.published, content, title, buildPayload])
 
   // Debounce de 3s para salvar rascunho automático no servidor quando estiver online
   useEffect(() => {
-    if (!hasUserEditedRef.current || loading) return
+    if (!hasUserEditedRef.current || isSubmittingOrDoneRef.current) return
     if (!isOnline) {
       setAutoSaveStatus('offline')
       return
     }
-    const timer = setTimeout(() => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current)
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
       saveDraftToServer()
     }, 3000)
-    return () => clearTimeout(timer)
-  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, isOnline, loading, saveDraftToServer])
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current)
+      }
+    }
+  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, isOnline, saveDraftToServer])
 
-  // Quando a internet voltar, tenta sincronizar imediatamente o rascunho local com o servidor
+  // Quando a internet voltar (offline -> online), sincroniza imediatamente o rascunho local com o servidor
   useEffect(() => {
-    if (isOnline && hasUserEditedRef.current) {
-      saveDraftToServer()
+    if (!isOnline) {
+      wasOfflineRef.current = true
+      return
+    }
+    if (wasOfflineRef.current) {
+      wasOfflineRef.current = false
+      if (hasUserEditedRef.current && !isSubmittingOrDoneRef.current) {
+        saveDraftToServer()
+      }
     }
   }, [isOnline, saveDraftToServer])
 
@@ -421,6 +438,12 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       return
     }
 
+    isSubmittingOrDoneRef.current = true
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = null
+    }
+
     setLoading(true)
     setError('')
     setSuccess('')
@@ -465,12 +488,12 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         router.refresh()
       }, 900)
     } catch (err: any) {
+      isSubmittingOrDoneRef.current = false
+      setLoading(false)
       setError(
         err.message ||
           'Erro de conexão ao publicar. Seus dados continuam salvos localmente neste aparelho.'
       )
-    } finally {
-      setLoading(false)
     }
   }
 
