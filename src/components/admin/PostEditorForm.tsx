@@ -95,6 +95,8 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
   const storageKey = `lavras_post_draft_${initialData.id || 'new'}`
   const isMountedRef = useRef(false)
   const isAutoSavingRef = useRef(false)
+  const autoSavePromiseRef = useRef<Promise<string | null> | null>(null)
+  const draftIdRef = useRef<string | null>(initialData.id || null)
   const lastServerSnapshotRef = useRef<string>('')
   const hasUserEditedRef = useRef(false)
 
@@ -229,84 +231,95 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
   }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, draftId, storageKey, loading])
 
   // Função de auto-salvamento de rascunho no servidor (published: false)
-  const saveDraftToServer = useCallback(async () => {
-    if (isAutoSavingRef.current || loading) return
+  const saveDraftToServer = useCallback(async (): Promise<string | null> => {
+    if (isAutoSavingRef.current || loading) return draftIdRef.current
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setAutoSaveStatus('offline')
-      return
+      return draftIdRef.current
     }
 
     // Se o artigo já está publicado em produção e o usuário está apenas editando,
     // não sobrescrevemos para rascunho automaticamente (mantemos backup local até clicar em Salvar).
     if (isEditing && initialData.published) {
-      return
+      return draftIdRef.current
     }
 
     const plainTextCheck = content.replace(/<[^>]+>/g, '').trim()
     const hasMedia = /<(img|video|iframe)\b/i.test(content)
     if (title.trim().length < 3 || (!plainTextCheck && !hasMedia)) {
-      return
+      return draftIdRef.current
     }
 
     const payload = buildPayload(false)
     const snapshotJson = JSON.stringify(payload)
     if (snapshotJson === lastServerSnapshotRef.current) {
-      return
+      return draftIdRef.current
     }
 
     isAutoSavingRef.current = true
     setAutoSaveStatus('saving')
 
-    try {
-      const targetId = draftId
-      const url = targetId ? `/api/admin/posts/${targetId}` : '/api/admin/posts'
-      const method = targetId ? 'PUT' : 'POST'
+    const run = async (): Promise<string | null> => {
+      try {
+        const targetId = draftIdRef.current
+        const url = targetId ? `/api/admin/posts/${targetId}` : '/api/admin/posts'
+        const method = targetId ? 'PUT' : 'POST'
 
-      let res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-
-      // Se der conflito de slug no rascunho automático de post novo, ajusta slug automaticamente
-      if (res.status === 409 && !targetId) {
-        const uniqueSlug = `${payload.slug || 'rascunho'}-${Date.now().toString().slice(-4)}`
-        res = await fetch(url, {
+        let res = await fetch(url, {
           method,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, slug: uniqueSlug }),
+          body: JSON.stringify(payload),
         })
-        if (res.ok) {
-          setSlug(uniqueSlug)
-        }
-      }
 
-      if (!res.ok) {
-        setAutoSaveStatus('saved_local')
-        return
-      }
-
-      const data = await res.json()
-      if (data?.post?.id) {
-        const savedId = data.post.id as string
-        if (!draftId) {
-          setDraftId(savedId)
-          if (typeof window !== 'undefined' && window.location.pathname === '/admin/posts/novo') {
-            window.history.replaceState(null, '', `/admin/posts/${savedId}`)
+        // Se der conflito de slug no rascunho automático de post novo, ajusta slug automaticamente
+        if (res.status === 409 && !targetId) {
+          const uniqueSlug = `${payload.slug || 'rascunho'}-${Date.now().toString().slice(-4)}`
+          res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, slug: uniqueSlug }),
+          })
+          if (res.ok) {
+            setSlug(uniqueSlug)
           }
         }
-        lastServerSnapshotRef.current = snapshotJson
-        setAutoSaveStatus('saved_server')
-        setLastSavedAt(
-          new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-        )
+
+        if (!res.ok) {
+          setAutoSaveStatus('saved_local')
+          return draftIdRef.current
+        }
+
+        const data = await res.json()
+        if (data?.post?.id) {
+          const savedId = data.post.id as string
+          if (!draftIdRef.current) {
+            draftIdRef.current = savedId
+            setDraftId(savedId)
+            if (typeof window !== 'undefined' && window.location.pathname === '/admin/posts/novo') {
+              window.history.replaceState(null, '', `/admin/posts/${savedId}`)
+            }
+          }
+          lastServerSnapshotRef.current = snapshotJson
+          setAutoSaveStatus('saved_server')
+          setLastSavedAt(
+            new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          )
+          return savedId
+        }
+        return draftIdRef.current
+      } catch {
+        setAutoSaveStatus('offline')
+        return draftIdRef.current
+      } finally {
+        isAutoSavingRef.current = false
+        autoSavePromiseRef.current = null
       }
-    } catch {
-      setAutoSaveStatus('offline')
-    } finally {
-      isAutoSavingRef.current = false
     }
-  }, [loading, isEditing, initialData.published, content, title, buildPayload, draftId])
+
+    const promise = run()
+    autoSavePromiseRef.current = promise
+    return promise
+  }, [loading, isEditing, initialData.published, content, title, buildPayload])
 
   // Debounce de 3s para salvar rascunho automático no servidor quando estiver online
   useEffect(() => {
@@ -340,7 +353,8 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       setSelectedCategoryIds(recoveredDraft.selectedCategoryIds)
     }
     setFeatured(Boolean(recoveredDraft.featured))
-    if (recoveredDraft.serverDraftId && !draftId) {
+    if (recoveredDraft.serverDraftId && !draftIdRef.current) {
+      draftIdRef.current = recoveredDraft.serverDraftId
       setDraftId(recoveredDraft.serverDraftId)
     }
     hasUserEditedRef.current = true
@@ -413,8 +427,13 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     setPublished(publishTarget)
 
     try {
+      // Aguarda eventual auto-save em andamento para não criar rascunho duplicado / conflito de slug
+      if (autoSavePromiseRef.current) {
+        await autoSavePromiseRef.current
+      }
+
       const payload = buildPayload(publishTarget)
-      const targetId = draftId || (isEditing ? initialData.id : null)
+      const targetId = draftIdRef.current || (isEditing ? initialData.id : null)
       const url = targetId ? `/api/admin/posts/${targetId}` : '/api/admin/posts'
       const method = targetId ? 'PUT' : 'POST'
 
@@ -457,7 +476,10 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    await submitPost(published)
+    // Se já estava publicado, respeita o checkbox (permite despublicar ou manter publicado);
+    // Se for rascunho ou novo post, o botão principal sempre publica!
+    const targetPublish = isEditing && initialData.published ? published : true
+    await submitPost(targetPublish)
   }
 
   return (
@@ -539,13 +561,15 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
             disabled={loading}
             className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-2.5 rounded-lg shadow hover:shadow-md transition-all active:scale-95 disabled:opacity-50"
           >
-            {published ? <Send size={15} /> : <Save size={15} />}
+            <Send size={15} />
             <span>
               {loading
-                ? 'Salvando...'
-                : published
-                ? 'Publicar Artigo'
-                : 'Salvar Rascunho'}
+                ? 'Publicando...'
+                : isEditing && initialData.published
+                ? published
+                  ? 'Atualizar Artigo'
+                  : 'Mover para Rascunho'
+                : 'Publicar Artigo'}
             </span>
           </button>
         </div>
