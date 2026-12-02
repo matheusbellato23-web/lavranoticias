@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { getCurrentAdmin } from '@/lib/auth'
 import { resolvePostCategories } from '@/lib/resolvePostCategories'
+import { fromBrazilDateTimeLocal } from '@/lib/date'
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   const admin = await getCurrentAdmin()
@@ -41,6 +42,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       categoryIds,
       featured,
       published,
+      publishedAt,
     } = body
 
     const existing = await prisma.post.findUnique({ where: { id: params.id } })
@@ -82,9 +84,13 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         })
       }
     }
+    const parsedPublishedAt = fromBrazilDateTimeLocal(publishedAt)
+    if (parsedPublishedAt) {
+      data.publishedAt = parsedPublishedAt
+    }
     if (published !== undefined) {
       data.published = Boolean(published)
-      if (published && !existing.published) {
+      if (published && !existing.published && !parsedPublishedAt) {
         data.publishedAt = new Date()
       }
     }

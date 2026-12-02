@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { formatBrDate } from '@/lib/date'
 
 interface PostCardData {
   id: string
@@ -20,8 +21,7 @@ interface PostCardProps {
 }
 
 export function formatDate(dateInput: Date | string): string {
-  const d = new Date(dateInput)
-  return d.toLocaleDateString('pt-BR', {
+  return formatBrDate(dateInput, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

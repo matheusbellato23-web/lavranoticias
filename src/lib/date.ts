@@ -1,0 +1,55 @@
+export const BRAZIL_TIMEZONE = 'America/Sao_Paulo'
+
+/**
+ * Formata uma data no fuso horário oficial de Brasília (America/Sao_Paulo),
+ * evitando que horários noturnos (ex.: 21h+ BRT / 00h+ UTC) exibam o dia seguinte no servidor.
+ */
+export function formatBrDate(
+  dateInput: Date | string,
+  options: Intl.DateTimeFormatOptions = {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }
+): string {
+  const d = new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('pt-BR', {
+    ...options,
+    timeZone: BRAZIL_TIMEZONE,
+  })
+}
+
+/**
+ * Converte uma data para o formato YYYY-MM-DDTHH:mm no fuso horário America/Sao_Paulo
+ * para uso em campos <input type="datetime-local" />.
+ */
+export function toBrazilDateTimeLocal(dateInput: Date | string = new Date()): string {
+  const d = new Date(dateInput)
+  if (Number.isNaN(d.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: BRAZIL_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d)
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00'
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+}
+
+/**
+ * Converte uma string YYYY-MM-DDTHH:mm (horário de Brasília) para Date UTC.
+ */
+export function fromBrazilDateTimeLocal(raw?: string | null): Date | null {
+  if (!raw || typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  // Se não tiver offset explícito, interpreta como horário de Brasília (-03:00)
+  const iso = /[zZ]|[+-]\d{2}:\d{2}$/.test(trimmed) ? trimmed : `${trimmed}:00-03:00`
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : d
+}

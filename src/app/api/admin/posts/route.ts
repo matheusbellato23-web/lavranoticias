@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { getCurrentAdmin } from '@/lib/auth'
 import { resolvePostCategories } from '@/lib/resolvePostCategories'
+import { fromBrazilDateTimeLocal } from '@/lib/date'
 
 export async function GET(request: Request) {
   const admin = await getCurrentAdmin()
@@ -62,6 +63,7 @@ export async function POST(request: Request) {
       categoryIds,
       featured,
       published,
+      publishedAt,
     } = body
 
     if (!title || !content) {
@@ -114,7 +116,7 @@ export async function POST(request: Request) {
             : undefined,
         featured: isFeatured,
         published: Boolean(published),
-        publishedAt: new Date(),
+        publishedAt: fromBrazilDateTimeLocal(publishedAt) || new Date(),
         userId: dbUser?.id ?? null,
       },
       include: { category: true, categories: true },

@@ -7,6 +7,7 @@ import Footer from '@/components/layout/Footer'
 import AdBanner from '@/components/ui/AdBanner'
 import ShareButtons from '@/components/ui/ShareButtons'
 import { formatArticleHtml } from '@/lib/formatArticleHtml'
+import { formatBrDate } from '@/lib/date'
 import { SITE_URL, SITE_NAME, DEFAULT_OG_IMAGE } from '@/lib/constants'
 import type { Metadata } from 'next'
 
@@ -114,7 +115,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
     take: 4,
   })
 
-  const formattedDate = new Date(post.publishedAt).toLocaleDateString('pt-BR', {
+  const formattedDate = formatBrDate(post.publishedAt, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

@@ -14,6 +14,7 @@ import {
   INSTAGRAM_URL,
   EMERGENCY_NUMBERS,
 } from '@/lib/constants'
+import { formatBrDate } from '@/lib/date'
 
 // Always fetch fresh posts/events/jobs from DB
 export const dynamic = 'force-dynamic'
@@ -164,7 +165,7 @@ export default async function HomePage() {
                 <div className="mt-auto pt-4 border-t border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>
                     Por <strong className="text-foreground">{heroPost.authorName || 'Redação Lavras Notícias'}</strong> ·{' '}
-                    {new Date(heroPost.publishedAt).toLocaleDateString('pt-BR', {
+                    {formatBrDate(heroPost.publishedAt, {
                       day: '2-digit',
                       month: 'long',
                       year: 'numeric',
@@ -212,7 +213,7 @@ export default async function HomePage() {
                           {post.title}
                         </h4>
                         <span className="mt-1 block text-[11px] text-muted-foreground">
-                          {new Date(post.publishedAt).toLocaleDateString('pt-BR', {
+                          {formatBrDate(post.publishedAt, {
                             day: '2-digit',
                             month: 'short',
                             year: 'numeric',
@@ -270,7 +271,7 @@ export default async function HomePage() {
                   </div>
                   <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
                     <span>
-                      {new Date(post.publishedAt).toLocaleDateString('pt-BR', {
+                      {formatBrDate(post.publishedAt, {
                         day: '2-digit',
                         month: 'short',
                         year: 'numeric',
@@ -334,10 +335,8 @@ export default async function HomePage() {
             {events.length > 0 ? (
               <ul className="mt-4 space-y-4">
                 {events.map((ev) => {
-                  const dateObj = new Date(ev.date)
-                  const day = String(dateObj.getDate()).padStart(2, '0')
-                  const month = dateObj
-                    .toLocaleDateString('pt-BR', { month: 'short' })
+                  const day = formatBrDate(ev.date, { day: '2-digit' })
+                  const month = formatBrDate(ev.date, { month: 'short' })
                     .replace('.', '')
                     .toUpperCase()
 

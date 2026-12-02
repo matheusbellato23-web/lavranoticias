@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { formatBrDate } from '@/lib/date'
 import {
   PlusCircle,
   Search,
@@ -264,7 +265,7 @@ export default function AdminPostsListPage() {
                       {post.title}
                     </Link>
                     <span className="text-[11px] text-slate-400 block mt-0.5">
-                      {new Date(post.publishedAt).toLocaleDateString('pt-BR')}
+                      {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
                     </span>
                   </div>
                 </div>
@@ -434,7 +435,7 @@ export default function AdminPostsListPage() {
 
                     {/* Date */}
                     <td className="py-3.5 px-4 whitespace-nowrap text-slate-500 text-xs">
-                      {new Date(post.publishedAt).toLocaleDateString('pt-BR')}
+                      {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
                     </td>
 
                     {/* Actions */}

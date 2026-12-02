@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { formatArticleHtml } from '@/lib/formatArticleHtml'
+import { toBrazilDateTimeLocal } from '@/lib/date'
 import RichTextEditor from './RichTextEditor'
 import {
   ArrowLeft,
@@ -41,6 +42,7 @@ interface PostEditorProps {
     categoryIds?: string[]
     featured?: boolean
     published?: boolean
+    publishedAt?: string
   }
   isEditing?: boolean
 }
@@ -86,6 +88,9 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
   )
   const [featured, setFeatured] = useState(initialData.featured || false)
   const [published, setPublished] = useState(initialData.published ?? true)
+  const [publishedAt, setPublishedAt] = useState(
+    initialData.publishedAt ? toBrazilDateTimeLocal(initialData.publishedAt) : ''
+  )
 
   const [isOnline, setIsOnline] = useState(true)
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle')
@@ -188,9 +193,10 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         categoryIds: selectedCategoryIds,
         featured,
         published: publishFlag,
+        ...(publishedAt ? { publishedAt } : {}),
       }
     },
-    [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, categories]
+    [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, categories]
   )
 
   // Salva backup instantâneo no navegador (funciona 100% offline)
@@ -833,6 +839,22 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
                 placeholder="Redação Lavras Notícias"
                 className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal"
               />
+            </div>
+
+            {/* Data e Hora de Publicação (Horário de Brasília) */}
+            <div>
+              <label className="block text-xs font-archivo font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                Data e Hora da Publicação (Brasília)
+              </label>
+              <input
+                type="datetime-local"
+                value={publishedAt}
+                onChange={(e) => setPublishedAt(e.target.value)}
+                className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal bg-white"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Deixe em branco para usar a data/hora atual ou ajuste manualmente se precisar retroagir a data.
+              </p>
             </div>
 
             {/* Featured toggle */}

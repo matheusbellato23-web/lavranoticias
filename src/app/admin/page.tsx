@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentAdmin } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import { formatBrDate } from '@/lib/date'
 import {
   FileText,
   Eye,
@@ -205,7 +206,7 @@ export default async function AdminDashboardPage() {
                   </Link>
 
                   <span className="text-[11px] text-slate-400 font-archivo">
-                    Publicado em {new Date(post.publishedAt).toLocaleDateString('pt-BR')}
+                    Publicado em {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
                   </span>
                 </div>
 
@@ -265,7 +266,7 @@ export default async function AdminDashboardPage() {
                       {lead.name}
                     </span>
                     <span className="text-[10px] text-slate-400">
-                      {new Date(lead.createdAt).toLocaleDateString('pt-BR')}
+                      {formatBrDate(lead.createdAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
                     </span>
                   </div>
 

@@ -47,6 +47,7 @@ export default async function EditPostPage({ params }: EditPostPageProps) {
         categoryIds: initialCategoryIds,
         featured: post.featured,
         published: post.published,
+        publishedAt: post.publishedAt.toISOString(),
       }}
       isEditing={true}
     />
