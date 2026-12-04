@@ -42,7 +42,7 @@ export default async function AdminDashboardPage() {
     prisma.lead.count(),
     prisma.post.findMany({
       include: { category: true },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       take: 6,
     }),
     prisma.lead.findMany({

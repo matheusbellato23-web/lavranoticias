@@ -111,7 +111,7 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
       NOT: { id: post.id },
     },
     include: { category: true },
-    orderBy: { publishedAt: 'desc' },
+    orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     take: 4,
   })
 

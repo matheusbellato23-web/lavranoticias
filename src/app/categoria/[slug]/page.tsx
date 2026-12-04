@@ -153,7 +153,7 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
 
   const posts = await prisma.post.findMany({
     where,
-    orderBy: { publishedAt: 'desc' },
+    orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     skip,
     take: POSTS_PER_PAGE,
   })

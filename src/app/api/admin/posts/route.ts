@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   const posts = await prisma.post.findMany({
     where,
     include: { category: true, categories: true },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
   })
 
   return NextResponse.json(posts)
