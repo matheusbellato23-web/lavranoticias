@@ -15,6 +15,7 @@ export interface SiteSeoSettings {
   reportEnabled: boolean
   reportLastSentAt: string
   reportLastStatus: string
+  lookerStudioEmbedUrl: string
 }
 
 const SETTING_KEYS = [
@@ -29,6 +30,7 @@ const SETTING_KEYS = [
   'analytics_report_enabled',
   'analytics_report_last_sent_at',
   'analytics_report_last_status',
+  'looker_studio_embed_url',
 ]
 
 function normalizeFrequency(raw?: string | null): ReportFrequency {
@@ -46,6 +48,7 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
   const envReportEmail = process.env.ANALYTICS_REPORT_EMAIL?.trim() || ''
   const envReportFreq = normalizeFrequency(process.env.ANALYTICS_REPORT_FREQUENCY)
   const envReportEnabled = process.env.ANALYTICS_REPORT_ENABLED === 'true'
+  const envLookerUrl = process.env.NEXT_PUBLIC_LOOKER_STUDIO_EMBED_URL?.trim() || ''
 
   try {
     const rows = await prisma.siteSetting.findMany({
@@ -72,6 +75,7 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
       reportEnabled: rawEnabled !== undefined ? rawEnabled === 'true' : envReportEnabled,
       reportLastSentAt: map.get('analytics_report_last_sent_at')?.trim() || '',
       reportLastStatus: map.get('analytics_report_last_status')?.trim() || '',
+      lookerStudioEmbedUrl: map.get('looker_studio_embed_url')?.trim() || envLookerUrl,
     }
   } catch {
     return {
@@ -86,6 +90,7 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
       reportEnabled: envReportEnabled,
       reportLastSentAt: '',
       reportLastStatus: '',
+      lookerStudioEmbedUrl: envLookerUrl,
     }
   }
 }

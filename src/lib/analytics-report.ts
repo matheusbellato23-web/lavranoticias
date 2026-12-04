@@ -71,6 +71,27 @@ export interface PortalDbMetrics {
   }>
 }
 
+export interface Ga4DailyPoint {
+  date: string // YYYY-MM-DD
+  label: string // dd/MM
+  activeUsers: number
+  sessions: number
+  views: number
+}
+
+export interface Ga4HomeMetricsPayload {
+  isLiveGa4: boolean
+  statusMessage: string
+  startDate: string
+  endDate: string
+  summary: Ga4SummaryMetrics
+  realtimeActiveUsers: number | null
+  dailySeries: Ga4DailyPoint[]
+  topPages: Ga4TopPageRow[]
+  trafficSources: Ga4ChannelRow[]
+  portalEvents: Ga4PortalEvents
+}
+
 export interface AnalyticsReportPayload {
   generatedAt: string
   portalName: string
@@ -469,6 +490,223 @@ async function fetchGa4DataApiMetrics(
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Falha desconhecida ao consultar GA4.'
     return emptyGa4Data('api_error', msg)
+  }
+}
+
+/**
+ * Busca os dados completos da Tela Inicial do Google Analytics 4 (resumo, série diária,
+ * usuários em tempo real nos últimos 30 minutos, páginas e canais) para um período em dias.
+ */
+export async function fetchGa4HomeDashboard(
+  propertyId: string,
+  days: number
+): Promise<Ga4HomeMetricsPayload> {
+  const safeDays = Math.max(1, Math.min(90, Math.round(days)))
+  const endObj = new Date()
+  const startObj = new Date(endObj)
+  startObj.setUTCDate(startObj.getUTCDate() - (safeDays - 1))
+
+  const startDate = formatDateIso(startObj)
+  const endDate = formatDateIso(endObj)
+
+  const cleanProp = propertyId.trim()
+  const creds = resolveServiceAccountCredentials()
+
+  const emptyPayload = (statusMessage: string): Ga4HomeMetricsPayload => ({
+    isLiveGa4: false,
+    statusMessage,
+    startDate,
+    endDate,
+    summary: emptyGa4Data('pending_configuration', statusMessage).summary,
+    realtimeActiveUsers: null,
+    dailySeries: [],
+    topPages: [],
+    trafficSources: [],
+    portalEvents: emptyGa4Data('pending_configuration', statusMessage).portalEvents,
+  })
+
+  if (!cleanProp || !/^\d+$/.test(cleanProp)) {
+    return emptyPayload('GA4_PROPERTY_ID numérico ainda não configurado.')
+  }
+
+  if (!creds) {
+    return emptyPayload('Credenciais da Service Account do GA4 ainda não configuradas.')
+  }
+
+  try {
+    const token = await fetchGoogleOAuthAccessToken(creds)
+    const dateRanges = [{ startDate, endDate }]
+
+    // batchRunReports aceita no máximo 5 requests por chamada + runRealtimeReport em paralelo
+    const [batchRes, realtimeRes] = await Promise.all([
+      fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${cleanProp}:batchRunReports`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          requests: [
+            {
+              dateRanges,
+              metrics: [
+                { name: 'activeUsers' },
+                { name: 'newUsers' },
+                { name: 'sessions' },
+                { name: 'screenPageViews' },
+                { name: 'engagementRate' },
+                { name: 'averageSessionDuration' },
+                { name: 'bounceRate' },
+              ],
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }],
+              metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }],
+              orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+              limit: 10,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'sessionDefaultChannelGroup' }],
+              metrics: [{ name: 'sessions' }, { name: 'activeUsers' }],
+              orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+              limit: 8,
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'eventName' }],
+              metrics: [{ name: 'eventCount' }],
+              dimensionFilter: {
+                filter: {
+                  fieldName: 'eventName',
+                  inListFilter: {
+                    values: [
+                      'whatsapp_click',
+                      'ad_banner_click',
+                      'utility_call_click',
+                      'news_tip_submitted',
+                    ],
+                  },
+                },
+              },
+            },
+            {
+              dateRanges,
+              dimensions: [{ name: 'date' }],
+              metrics: [
+                { name: 'activeUsers' },
+                { name: 'sessions' },
+                { name: 'screenPageViews' },
+              ],
+              orderBys: [{ dimension: { dimensionName: 'date' }, desc: false }],
+            },
+          ],
+        }),
+        cache: 'no-store',
+      }),
+      fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${cleanProp}:runRealtimeReport`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          metrics: [{ name: 'activeUsers' }],
+        }),
+        cache: 'no-store',
+      }).catch(() => null),
+    ])
+
+    if (!batchRes.ok) {
+      const errBody = await batchRes.text()
+      return emptyPayload(`Erro na API GA4 (${batchRes.status}): ${errBody.slice(0, 160)}`)
+    }
+
+    const batch = (await batchRes.json()) as Ga4BatchReportResponse
+    const reports = batch.reports || []
+
+    const summaryVals = reports[0]?.rows?.[0]?.metricValues || []
+    const num = (i: number) => Number(summaryVals[i]?.value || 0)
+
+    const topPages: Ga4TopPageRow[] = (reports[1]?.rows || []).map((row) => ({
+      path: row.dimensionValues?.[0]?.value || '/',
+      title: row.dimensionValues?.[1]?.value || '(Sem título)',
+      views: Number(row.metricValues?.[0]?.value || 0),
+      users: Number(row.metricValues?.[1]?.value || 0),
+    }))
+
+    const trafficSources: Ga4ChannelRow[] = (reports[2]?.rows || []).map((row) => ({
+      channel: row.dimensionValues?.[0]?.value || 'Outros',
+      sessions: Number(row.metricValues?.[0]?.value || 0),
+      users: Number(row.metricValues?.[1]?.value || 0),
+    }))
+
+    const eventMap = new Map<string, number>()
+    for (const row of reports[3]?.rows || []) {
+      const name = row.dimensionValues?.[0]?.value || ''
+      const count = Number(row.metricValues?.[0]?.value || 0)
+      if (name) eventMap.set(name, count)
+    }
+
+    const dailySeries: Ga4DailyPoint[] = (reports[4]?.rows || []).map((row) => {
+      const rawDate = row.dimensionValues?.[0]?.value || ''
+      const formattedDate =
+        rawDate.length === 8
+          ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
+          : rawDate
+      const label =
+        rawDate.length === 8 ? `${rawDate.slice(6, 8)}/${rawDate.slice(4, 6)}` : rawDate
+      return {
+        date: formattedDate,
+        label,
+        activeUsers: Math.round(Number(row.metricValues?.[0]?.value || 0)),
+        sessions: Math.round(Number(row.metricValues?.[1]?.value || 0)),
+        views: Math.round(Number(row.metricValues?.[2]?.value || 0)),
+      }
+    })
+
+    let realtimeActiveUsers: number | null = null
+    if (realtimeRes && realtimeRes.ok) {
+      try {
+        const rtJson = (await realtimeRes.json()) as { rows?: Ga4RunReportRow[] }
+        const val = rtJson.rows?.[0]?.metricValues?.[0]?.value
+        if (val !== undefined) {
+          realtimeActiveUsers = Math.round(Number(val))
+        }
+      } catch {
+        realtimeActiveUsers = null
+      }
+    }
+
+    return {
+      isLiveGa4: true,
+      statusMessage: 'Dados oficiais sincronizados via Google Analytics 4.',
+      startDate,
+      endDate,
+      summary: {
+        activeUsers: Math.round(num(0)),
+        newUsers: Math.round(num(1)),
+        sessions: Math.round(num(2)),
+        screenPageViews: Math.round(num(3)),
+        engagementRate: Math.round(num(4) * 1000) / 10,
+        averageSessionDurationSec: Math.round(num(5)),
+        bounceRate: Math.round(num(6) * 1000) / 10,
+      },
+      realtimeActiveUsers,
+      dailySeries,
+      topPages,
+      trafficSources,
+      portalEvents: {
+        whatsappClicks: Math.round(eventMap.get('whatsapp_click') || 0),
+        adBannerClicks: Math.round(eventMap.get('ad_banner_click') || 0),
+        utilityCallClicks: Math.round(eventMap.get('utility_call_click') || 0),
+        newsTipsSubmitted: Math.round(eventMap.get('news_tip_submitted') || 0),
+      },
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Falha ao consultar API do GA4.'
+    return emptyPayload(msg)
   }
 }
 

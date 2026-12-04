@@ -41,6 +41,21 @@ export async function PUT(request: Request) {
         ? 'biweekly'
         : 'monthly'
     const reportEnabled = Boolean(body.reportEnabled)
+    const lookerStudioEmbedUrl = String(body.lookerStudioEmbedUrl || '').trim()
+
+    if (
+      lookerStudioEmbedUrl &&
+      !lookerStudioEmbedUrl.startsWith('https://lookerstudio.google.com/embed/') &&
+      !lookerStudioEmbedUrl.startsWith('https://datastudio.google.com/embed/')
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'URL do Looker Studio inválida. Use o link de incorporação começando com https://lookerstudio.google.com/embed/.',
+        },
+        { status: 400 }
+      )
+    }
 
     if (gaMeasurementId && !isValidGaMeasurementId(gaMeasurementId)) {
       return NextResponse.json(
@@ -73,6 +88,7 @@ export async function PUT(request: Request) {
       { key: 'analytics_report_email', value: reportRecipientEmail },
       { key: 'analytics_report_frequency', value: reportFrequency },
       { key: 'analytics_report_enabled', value: String(reportEnabled) },
+      { key: 'looker_studio_embed_url', value: lookerStudioEmbedUrl },
     ]
 
     for (const pair of pairs) {

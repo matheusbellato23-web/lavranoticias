@@ -37,6 +37,7 @@ export default function AdminSeoPage() {
   const [reportRecipientEmail, setReportRecipientEmail] = useState('')
   const [reportFrequency, setReportFrequency] = useState<'monthly' | 'biweekly'>('monthly')
   const [reportEnabled, setReportEnabled] = useState(false)
+  const [lookerStudioEmbedUrl, setLookerStudioEmbedUrl] = useState('')
   const [lastStatus, setLastStatus] = useState('')
   const [readiness, setReadiness] = useState<ReadinessStatus | null>(null)
 
@@ -67,6 +68,7 @@ export default function AdminSeoPage() {
         setReportRecipientEmail(data.reportRecipientEmail || '')
         setReportFrequency(data.reportFrequency === 'biweekly' ? 'biweekly' : 'monthly')
         setReportEnabled(Boolean(data.reportEnabled))
+        setLookerStudioEmbedUrl(data.lookerStudioEmbedUrl || '')
         setLastStatus(data.reportLastStatus || '')
       })
       .catch(() => {})
@@ -94,6 +96,7 @@ export default function AdminSeoPage() {
           reportRecipientEmail,
           reportFrequency,
           reportEnabled,
+          lookerStudioEmbedUrl,
         }),
       })
       const data = await res.json()
@@ -105,6 +108,7 @@ export default function AdminSeoPage() {
         setReportRecipientEmail(data.settings.reportRecipientEmail || '')
         setReportFrequency(data.settings.reportFrequency || 'monthly')
         setReportEnabled(Boolean(data.settings.reportEnabled))
+        setLookerStudioEmbedUrl(data.settings.lookerStudioEmbedUrl || '')
         setFeedback({
           type: 'ok',
           msg: 'Configurações técnicas de Analytics, Tag Manager e Relatórios salvas com sucesso!',
@@ -240,6 +244,22 @@ export default function AdminSeoPage() {
                   Ou via env var <code>NEXT_PUBLIC_GTM_ID</code> no Coolify.
                 </p>
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                URL Embed do Looker Studio (opcional)
+              </label>
+              <input
+                type="url"
+                placeholder="https://lookerstudio.google.com/embed/reporting/..."
+                value={lookerStudioEmbedUrl}
+                onChange={(e) => setLookerStudioEmbedUrl(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-primary"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Quando preenchida, libera a aba visual do Looker Studio dentro de <code>/admin/analytics</code> além da Tela Inicial nativa do GA4.
+              </p>
             </div>
           </div>
 

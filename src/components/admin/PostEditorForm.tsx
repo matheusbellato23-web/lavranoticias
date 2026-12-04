@@ -56,6 +56,7 @@ interface LocalDraftSnapshot {
   authorName: string
   selectedCategoryIds: string[]
   featured: boolean
+  publishedAt?: string
   serverDraftId: string | null
   savedAt: string
 }
@@ -107,6 +108,13 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
   const draftIdRef = useRef<string | null>(initialData.id || null)
   const lastServerSnapshotRef = useRef<string>('')
   const hasUserEditedRef = useRef(false)
+
+  // Pré-preenche data e hora atual de Brasília na criação de um novo artigo (sem causar mismatch SSR)
+  useEffect(() => {
+    if (!initialData.publishedAt) {
+      setPublishedAt((prev) => prev || toBrazilDateTimeLocal(new Date()))
+    }
+  }, [initialData.publishedAt])
 
   // Carrega categorias
   useEffect(() => {
@@ -225,6 +233,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         authorName,
         selectedCategoryIds,
         featured,
+        publishedAt,
         serverDraftId: draftId,
         savedAt: new Date().toISOString(),
       }
@@ -237,7 +246,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     } catch {
       // Ignora erro de quota do localStorage
     }
-  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, draftId, storageKey, loading])
+  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, draftId, storageKey, loading])
 
   // Função de auto-salvamento de rascunho no servidor (published: false)
   const saveDraftToServer = useCallback(async (): Promise<string | null> => {
@@ -376,6 +385,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       setSelectedCategoryIds(recoveredDraft.selectedCategoryIds)
     }
     setFeatured(Boolean(recoveredDraft.featured))
+    if (recoveredDraft.publishedAt) setPublishedAt(recoveredDraft.publishedAt)
     if (recoveredDraft.serverDraftId && !draftIdRef.current) {
       draftIdRef.current = recoveredDraft.serverDraftId
       setDraftId(recoveredDraft.serverDraftId)
@@ -842,18 +852,27 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
             </div>
 
             {/* Data e Hora de Publicação (Horário de Brasília) */}
-            <div>
-              <label className="block text-xs font-archivo font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                Data e Hora da Publicação (Brasília)
-              </label>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-archivo font-bold uppercase tracking-wider text-slate-700">
+                  Data e Hora da Publicação
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setPublishedAt(toBrazilDateTimeLocal(new Date()))}
+                  className="text-[11px] font-bold text-primary hover:underline shrink-0"
+                >
+                  Usar agora
+                </button>
+              </div>
               <input
                 type="datetime-local"
                 value={publishedAt}
                 onChange={(e) => setPublishedAt(e.target.value)}
                 className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal bg-white"
               />
-              <p className="text-[11px] text-slate-500 mt-1">
-                Deixe em branco para usar a data/hora atual ou ajuste manualmente se precisar retroagir a data.
+              <p className="text-[11px] text-slate-500">
+                Horário de Brasília. Você pode escolher uma data/hora específica já ao criar o artigo.
               </p>
             </div>
 
