@@ -19,6 +19,8 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Users,
+  UserCircle,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 
@@ -32,13 +34,23 @@ const NAV_ITEMS = [
   { label: 'Sugestões dos Leitores', href: '/admin/leads', icon: Inbox },
   { label: 'Publicidade / Banners', href: '/admin/ads', icon: Megaphone },
   { label: 'Analytics', href: '/admin/analytics', icon: BarChart3 },
+  { label: 'Usuários & Perfil', href: '/admin/users', icon: Users },
 ]
+
+interface CurrentAdminUser {
+  id: string
+  email: string
+  name: string | null
+  role: string
+}
 
 export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  const [currentUser, setCurrentUser] = useState<CurrentAdminUser | null>(null)
+  const [dismissedNameBanner, setDismissedNameBanner] = useState(false)
   const isLoginPage = pathname === '/admin/login'
 
   useEffect(() => {
@@ -49,6 +61,47 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
       }
     } catch {}
   }, [])
+
+  useEffect(() => {
+    if (isLoginPage) return
+
+    let active = true
+    const loadCurrentProfile = async () => {
+      try {
+        const res = await fetch('/api/admin/profile', { cache: 'no-store' })
+        if (res.status === 401) {
+          if (active) {
+            router.push('/admin/login')
+          }
+          return
+        }
+        if (!res.ok) return
+        const data = await res.json()
+        if (active && data.user) {
+          setCurrentUser(data.user)
+        }
+      } catch {
+        // Ignora erro transitório de rede durante navegação
+      }
+    }
+
+    loadCurrentProfile()
+
+    const handleProfileUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<CurrentAdminUser>
+      if (customEvent.detail) {
+        setCurrentUser(customEvent.detail)
+      } else {
+        loadCurrentProfile()
+      }
+    }
+
+    window.addEventListener('admin-profile-updated', handleProfileUpdated)
+    return () => {
+      active = false
+      window.removeEventListener('admin-profile-updated', handleProfileUpdated)
+    }
+  }, [isLoginPage, router])
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -82,14 +135,25 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
           <span className="font-archivo-black text-base text-white">LAVRAS</span>
           <span className="font-archivo-black text-base text-primary">ADMIN</span>
         </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(!mobileOpen)}
-          aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
-          className="p-2 -mr-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
-        >
-          {mobileOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/users?tab=profile"
+            onClick={() => setMobileOpen(false)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 max-w-[140px]"
+            title="Meu Perfil"
+          >
+            <UserCircle size={15} className="text-primary shrink-0" />
+            <span className="truncate">{currentUser?.name || 'Perfil'}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
+            className="p-2 -mr-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          >
+            {mobileOpen ? <X size={22} /> : <Menu size={22} />}
+          </button>
+        </div>
       </header>
 
       {/* Backdrop Mobile */}
@@ -179,6 +243,25 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
         {/* Footer Sidebar Actions */}
         <div className="p-2 border-t border-slate-800 space-y-1">
+          {currentUser && (
+            <Link
+              href="/admin/users?tab=profile"
+              onClick={() => setMobileOpen(false)}
+              title={collapsed ? `${currentUser.name || 'Administrador'} — Meu Perfil` : undefined}
+              className={`flex items-center rounded-lg text-xs text-slate-200 hover:bg-slate-800 hover:text-white transition-colors mb-1 ${
+                collapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'
+              }`}
+            >
+              <UserCircle size={18} className="text-primary shrink-0" />
+              {!collapsed && (
+                <div className="min-w-0">
+                  <p className="font-semibold truncate">{currentUser.name || 'Administrador'}</p>
+                  <p className="text-[10px] text-slate-400 truncate">Meu Perfil</p>
+                </div>
+              )}
+            </Link>
+          )}
+
           <Link
             href="/"
             target="_blank"
@@ -240,6 +323,19 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
           </div>
 
           <div className="flex items-center gap-4">
+            {currentUser && (
+              <Link
+                href="/admin/users?tab=profile"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-primary bg-slate-100 hover:bg-slate-200/70 px-3 py-1.5 rounded-full transition-colors"
+                title="Acessar e editar meu perfil"
+              >
+                <UserCircle size={15} className="text-primary shrink-0" />
+                <span className="max-w-[160px] truncate">
+                  {currentUser.name || 'Administrador'}
+                </span>
+              </Link>
+            )}
+
             <Link
               href="/"
               target="_blank"
@@ -261,6 +357,32 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
         {/* Page Inner Content */}
         <div className="p-3 sm:p-6 md:p-8 flex-1">
+          {currentUser?.name?.trim() === 'Administrador' &&
+            pathname !== '/admin/users' &&
+            !dismissedNameBanner && (
+              <div className="max-w-6xl mx-auto mb-5 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-sm text-amber-950 shadow-xs">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <UserCircle size={18} className="text-amber-600 shrink-0" />
+                  <span>
+                    Você está usando o nome genérico <strong>Administrador</strong>. Que tal personalizar com o seu nome?
+                  </span>
+                  <Link
+                    href="/admin/users?tab=profile"
+                    className="font-bold text-primary hover:underline"
+                  >
+                    Alterar meu nome agora →
+                  </Link>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDismissedNameBanner(true)}
+                  className="text-amber-700 hover:text-amber-950 p-1 rounded cursor-pointer shrink-0"
+                  aria-label="Dispensar aviso"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
           {children}
         </div>
       </main>

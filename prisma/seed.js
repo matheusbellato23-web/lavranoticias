@@ -30,6 +30,32 @@ async function main() {
   })
   console.log('✅ Admin user ready: admin@lavrasnoticias.com / admin123')
 
+  // Contas iniciais para Marta e para o colaborador/sobrinho
+  const martaPassword = await bcrypt.hash('Lavras@2026', 10)
+  await prisma.user.upsert({
+    where: { email: 'marta@lavrasnoticias.com' },
+    update: {},
+    create: {
+      email: 'marta@lavrasnoticias.com',
+      name: 'Marta',
+      password: martaPassword,
+      role: 'ADMIN',
+    },
+  })
+
+  const editorPassword = await bcrypt.hash('Editor@2026', 10)
+  await prisma.user.upsert({
+    where: { email: 'editor@lavrasnoticias.com' },
+    update: {},
+    create: {
+      email: 'editor@lavrasnoticias.com',
+      name: 'Administrador',
+      password: editorPassword,
+      role: 'ADMIN',
+    },
+  })
+  console.log('✅ Equipe inicial pronta: Marta e Administrador')
+
   // 2. Categories — Substituição exata conforme solicitado pela redação
   const renames = [
     { from: 'bairro', to: 'lavras', name: 'Lavras', order: 1 },

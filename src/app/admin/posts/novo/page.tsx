@@ -23,7 +23,7 @@ export default async function NovoPostPage({ searchParams }: NovoPostPageProps) 
     content: searchParams?.content
       ? `<p>${decodeURIComponent(searchParams.content)}</p>`
       : '',
-    authorName: admin.name || 'Redação Lavras Notícia',
+    authorName: admin.name || 'Redação Lavras Notícias',
     published: true,
   }
 

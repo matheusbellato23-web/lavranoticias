@@ -2,12 +2,13 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Lock, Mail, AlertCircle, ArrowLeft } from 'lucide-react'
+import { Lock, Mail, AlertCircle, ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import Link from 'next/link'
 
 export default function AdminLoginPage() {
-  const [email, setEmail] = useState('admin@lavrasnoticias.com')
-  const [password, setPassword] = useState('admin123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const router = useRouter()
@@ -46,7 +47,7 @@ export default function AdminLoginPage() {
           <Link href="/" className="inline-block mb-3">
             <div className="flex items-center justify-center gap-2">
               <span className="font-archivo-black text-3xl text-white">LAVRAS</span>
-              <span className="font-archivo-black text-3xl text-primary">NOTÍCIA</span>
+              <span className="font-archivo-black text-3xl text-primary">NOTÍCIAS</span>
             </div>
           </Link>
           <h2 className="text-sm font-archivo text-slate-400">
@@ -84,7 +85,7 @@ export default function AdminLoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@lavranoticias.com.br"
+                  placeholder="seuemail@lavrasnoticias.com"
                   className="w-full pl-10 pr-4 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal focus:ring-1 focus:ring-blue-royal"
                 />
               </div>
@@ -97,21 +98,24 @@ export default function AdminLoginPage() {
               <div className="relative">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal focus:ring-1 focus:ring-blue-royal"
+                  className="w-full pl-10 pr-10 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal focus:ring-1 focus:ring-blue-royal"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                  aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded text-xs text-slate-600">
-              💡 <strong>Credencial padrão pré-configurada:</strong><br/>
-              E-mail: <code className="bg-slate-200 px-1 py-0.5 rounded">admin@lavrasnoticias.com</code><br/>
-              Senha: <code className="bg-slate-200 px-1 py-0.5 rounded">admin123</code>
-            </div>
 
             <button
               type="submit"

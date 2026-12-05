@@ -1,9 +1,11 @@
 import { cookies } from 'next/headers'
+import type { NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
+import { prisma } from '@/lib/prisma'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'lavranoticias_secure_jwt_token_2026_super_secret'
 
-interface SessionPayload {
+export interface SessionPayload {
   userId: string
   email: string
   name: string
@@ -66,11 +68,56 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
   }
 }
 
-export async function getCurrentAdmin() {
+/**
+ * Aplica o cookie HTTP-only de sessão administrativa na resposta HTTP.
+ */
+export function setAdminSessionCookie(response: NextResponse, token: string) {
+  response.cookies.set({
+    name: 'lavra_admin_token',
+    value: token,
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60, // 7 dias
+  })
+}
+
+/**
+ * Obtém o usuário autenticado validando o token JWT e consultando o registro atualizado no banco.
+ */
+export async function getCurrentAdmin(): Promise<SessionPayload | null> {
   const cookieStore = cookies()
   const token = cookieStore.get('lavra_admin_token')?.value
   if (!token) return null
-  return await verifySessionToken(token)
+
+  const payload = await verifySessionToken(token)
+  if (!payload) return null
+
+  try {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+      },
+    })
+
+    if (!dbUser) return null
+
+    return {
+      userId: dbUser.id,
+      email: dbUser.email,
+      name: dbUser.name || 'Administrador',
+      role: dbUser.role,
+      exp: payload.exp,
+    }
+  } catch (error) {
+    console.error('Erro ao validar sessão administrativa no banco:', error)
+    return null
+  }
 }
 
 export async function hashPassword(password: string): Promise<string> {
