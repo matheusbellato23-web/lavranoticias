@@ -381,6 +381,16 @@ async function main() {
     console.log('✅ Initial ad campaign seeded')
   }
 
+  // 7. URL padrão de incorporação do Google Looker Studio (idempotente)
+  await prisma.siteSetting.upsert({
+    where: { key: 'looker_studio_embed_url' },
+    update: {},
+    create: {
+      key: 'looker_studio_embed_url',
+      value: 'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4',
+    },
+  })
+
   console.log('🎉 Seed complete!')
 }
 

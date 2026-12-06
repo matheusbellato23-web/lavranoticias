@@ -33,6 +33,42 @@ const SETTING_KEYS = [
   'looker_studio_embed_url',
 ]
 
+export const DEFAULT_LOOKER_STUDIO_EMBED_URL =
+  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4'
+
+/**
+ * Normaliza URLs ou snippets <iframe> do Google Looker Studio / Data Studio
+ * para o formato oficial de incorporação (`https://lookerstudio.google.com/embed/...`).
+ */
+export function normalizeLookerStudioEmbedUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+
+  let candidate = trimmed
+  const iframeSrcMatch = trimmed.match(/src\s*=\s*["']([^"']+)["']/i)
+  if (iframeSrcMatch?.[1]) {
+    candidate = iframeSrcMatch[1].trim()
+  }
+
+  // Converte links de visualização (/reporting/...) em URL oficial de embed (/embed/reporting/...)
+  const reportingMatch = candidate.match(
+    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com\/(?:u\/\d+\/)?reporting\/(.+)$/i
+  )
+  if (reportingMatch?.[1]) {
+    return `https://lookerstudio.google.com/embed/reporting/${reportingMatch[1]}`
+  }
+
+  // Normaliza domínio legado datastudio.google.com/embed/... para lookerstudio.google.com/embed/...
+  const embedMatch = candidate.match(
+    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com\/(?:u\/\d+\/)?embed\/(.+)$/i
+  )
+  if (embedMatch?.[1]) {
+    return `https://lookerstudio.google.com/embed/${embedMatch[1]}`
+  }
+
+  return candidate
+}
+
 function normalizeFrequency(raw?: string | null): ReportFrequency {
   return raw?.trim().toLowerCase() === 'biweekly' ? 'biweekly' : 'monthly'
 }
@@ -48,7 +84,9 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
   const envReportEmail = process.env.ANALYTICS_REPORT_EMAIL?.trim() || ''
   const envReportFreq = normalizeFrequency(process.env.ANALYTICS_REPORT_FREQUENCY)
   const envReportEnabled = process.env.ANALYTICS_REPORT_ENABLED === 'true'
-  const envLookerUrl = process.env.NEXT_PUBLIC_LOOKER_STUDIO_EMBED_URL?.trim() || ''
+  const envLookerUrl =
+    normalizeLookerStudioEmbedUrl(process.env.NEXT_PUBLIC_LOOKER_STUDIO_EMBED_URL?.trim() || '') ||
+    DEFAULT_LOOKER_STUDIO_EMBED_URL
 
   try {
     const rows = await prisma.siteSetting.findMany({
@@ -62,6 +100,7 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
     const map = new Map(rows.map((r) => [r.key, r.value]))
     const rawFreq = map.get('analytics_report_frequency')
     const rawEnabled = map.get('analytics_report_enabled')
+    const dbLookerUrl = normalizeLookerStudioEmbedUrl(map.get('looker_studio_embed_url')?.trim() || '')
 
     return {
       gaMeasurementId: map.get('ga_measurement_id')?.trim() || envGaId,
@@ -75,7 +114,7 @@ export async function getSiteSeoSettings(): Promise<SiteSeoSettings> {
       reportEnabled: rawEnabled !== undefined ? rawEnabled === 'true' : envReportEnabled,
       reportLastSentAt: map.get('analytics_report_last_sent_at')?.trim() || '',
       reportLastStatus: map.get('analytics_report_last_status')?.trim() || '',
-      lookerStudioEmbedUrl: map.get('looker_studio_embed_url')?.trim() || envLookerUrl,
+      lookerStudioEmbedUrl: dbLookerUrl || envLookerUrl,
     }
   } catch {
     return {

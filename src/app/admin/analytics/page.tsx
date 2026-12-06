@@ -1,9 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
-  Calendar,
+  AlertCircle,
+  BarChart3,
+  Camera,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -12,93 +14,221 @@ import {
   Image as ImageIcon,
   Loader2,
   Mail,
+  Maximize2,
   Printer,
   RefreshCw,
+  Save,
   Send,
+  Settings2,
   X,
 } from 'lucide-react'
 import {
-  AnalyticsExportSheet,
-  type AnalyticsDashboardData,
-  type Ga4MetricKey,
-} from '@/components/admin/AnalyticsExportSheet'
-import { exportElementToPdf, exportElementToPng } from '@/lib/analytics-export'
+  captureEmbeddedAreaScreenshot,
+  downloadCapturedImageAsPdf,
+  downloadCapturedImageAsPng,
+  type CapturedReportImage,
+} from '@/lib/analytics-export'
 
-type PeriodOption = '7' | '15' | '28' | '30' | '90'
+const FALLBACK_EMBED_URL =
+  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4'
+
+interface SeoAnalyticsSettings {
+  gaMeasurementId: string
+  gaPropertyId: string
+  lookerStudioEmbedUrl: string
+  reportRecipientEmail: string
+  reportFrequency: 'biweekly' | 'monthly'
+}
 
 export default function AnalyticsPage() {
-  const [data, setData] = useState<AnalyticsDashboardData | null>(null)
+  const [settings, setSettings] = useState<SeoAnalyticsSettings | null>(null)
+  const [userRole, setUserRole] = useState<string>('ADMIN')
   const [loading, setLoading] = useState(true)
-  const [period, setPeriod] = useState<PeriodOption>('28')
-  const [activeMetric, setActiveMetric] = useState<Ga4MetricKey>('activeUsers')
-  const [viewMode, setViewMode] = useState<'ga4_home' | 'looker'>('ga4_home')
 
+  const [embedUrl, setEmbedUrl] = useState(FALLBACK_EMBED_URL)
+  const [draftEmbedUrl, setDraftEmbedUrl] = useState(FALLBACK_EMBED_URL)
+  const [iframeKey, setIframeKey] = useState(0)
+  const [iframeHeightMode, setIframeHeightMode] = useState<'default' | 'expanded'>('default')
+
+  const [showConfigPanel, setShowConfigPanel] = useState(false)
+  const [savingEmbedUrl, setSavingEmbedUrl] = useState(false)
+  const [configFeedback, setConfigFeedback] = useState<{ ok: boolean; msg: string } | null>(null)
+
+  const [capturingAction, setCapturingAction] = useState<'preview' | 'pdf' | 'png' | null>(null)
+  const [capturedImage, setCapturedImage] = useState<CapturedReportImage | null>(null)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [previewFormat, setPreviewFormat] = useState<'pdf' | 'png'>('pdf')
-  const [exportingType, setExportingType] = useState<'pdf' | 'png' | null>(null)
-  const [exportFeedback, setExportFeedback] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [captureFeedback, setCaptureFeedback] = useState<{ ok: boolean; msg: string } | null>(null)
 
   const [sendingEmail, setSendingEmail] = useState(false)
   const [emailStatus, setEmailStatus] = useState<{ ok: boolean; msg: string } | null>(null)
 
-  const liveSheetRef = useRef<HTMLDivElement | null>(null)
-  const previewSheetRef = useRef<HTMLDivElement | null>(null)
+  const embedContainerRef = useRef<HTMLDivElement | null>(null)
 
-  async function loadData(selectedPeriod: PeriodOption = period) {
+  const loadSettings = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch(`/api/analytics/dashboard?period=${selectedPeriod}`)
-      const json = await res.json()
-      if (json.ok) {
-        setData(json)
+      const [settingsRes, profileRes] = await Promise.all([
+        fetch('/api/admin/settings', { cache: 'no-store' }),
+        fetch('/api/admin/profile', { cache: 'no-store' }),
+      ])
+
+      if (settingsRes.ok) {
+        const data: SeoAnalyticsSettings = await settingsRes.json()
+        setSettings(data)
+        const resolvedUrl = data.lookerStudioEmbedUrl?.trim() || FALLBACK_EMBED_URL
+        setEmbedUrl(resolvedUrl)
+        setDraftEmbedUrl(resolvedUrl)
       }
-    } catch (e) {
-      console.error(e)
+
+      if (profileRes.ok) {
+        const profileData = await profileRes.json()
+        if (profileData?.user?.role) {
+          setUserRole(profileData.user.role)
+        }
+      }
+    } catch (error) {
+      console.error('Erro ao carregar configurações do Analytics:', error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    loadData(period)
-  }, [period])
+    loadSettings()
+  }, [loadSettings])
+
+  const fullReportUrl = useMemo(() => {
+    if (!embedUrl) return 'https://lookerstudio.google.com/'
+    return embedUrl.replace('/embed/', '/')
+  }, [embedUrl])
 
   function getExportFileName() {
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
-    return `lavras-noticias-analytics-${period}d-${today}`
+    return `lavrasnoticias-analytics-${today}`
   }
 
-  async function handleExport(format: 'pdf' | 'png', fromPreviewModal = false) {
-    const targetEl = fromPreviewModal
-      ? previewSheetRef.current
-      : liveSheetRef.current || previewSheetRef.current
-    if (!targetEl) return
+  function formatCapturedAtLabel(iso: string) {
+    return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+  }
 
-    setExportingType(format)
-    setExportFeedback(null)
-    try {
-      const fileName = getExportFileName()
-      if (format === 'png') {
-        await exportElementToPng(targetEl, fileName)
-        setExportFeedback({
-          ok: true,
-          msg: `Imagem exportada com sucesso (${fileName}.png)!`,
-        })
-      } else {
-        await exportElementToPdf(targetEl, fileName)
-        setExportFeedback({
-          ok: true,
-          msg: `Relatório PDF exportado com sucesso (${fileName}.pdf)!`,
-        })
+  function mapCaptureErrorMessage(err: unknown): string {
+    if (err instanceof Error) {
+      if (err.message === 'UNSUPPORTED_CAPTURE') {
+        return 'Este navegador ou dispositivo móvel não suporta captura direta da guia para print. Utilize um computador (Chrome/Edge) ou abra o relatório em tela cheia para exportar direto pelo Google.'
       }
-    } catch (err) {
-      console.error('Export error:', err)
-      setExportFeedback({
+      if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
+        return 'Captura cancelada. Para gerar a pré-visualização, PDF ou imagem do relatório real do Google, clique novamente e selecione "Esta guia" no navegador.'
+      }
+      if (err.message) return err.message
+    }
+    return 'Não foi possível capturar o painel embutido no momento. Tente usar Imprimir (A4) ou abrir o relatório em tela cheia.'
+  }
+
+  async function runCapture(action: 'preview' | 'pdf' | 'png') {
+    if (!embedContainerRef.current) return
+
+    setCapturingAction(action)
+    setCaptureFeedback(null)
+
+    try {
+      const captured = await captureEmbeddedAreaScreenshot(embedContainerRef.current)
+      setCapturedImage(captured)
+
+      const fileName = getExportFileName()
+
+      if (action === 'preview') {
+        setPreviewFormat('pdf')
+        setShowPreviewModal(true)
+        return
+      }
+
+      if (action === 'png') {
+        downloadCapturedImageAsPng(captured, fileName)
+        setCaptureFeedback({
+          ok: true,
+          msg: `Imagem real do painel exportada com sucesso (${fileName}.png)!`,
+        })
+        return
+      }
+
+      downloadCapturedImageAsPdf(captured, fileName, {
+        title: 'Lavras Notícias — Google Analytics 4',
+        domain: 'lavrasnoticias.com',
+        capturedAtLabel: formatCapturedAtLabel(captured.capturedAt),
+      })
+      setCaptureFeedback({
+        ok: true,
+        msg: `Relatório PDF real exportado com sucesso (${fileName}.pdf)!`,
+      })
+    } catch (error) {
+      setCaptureFeedback({
         ok: false,
-        msg: 'Não foi possível gerar o arquivo. Tente usar a opção Imprimir (A4).',
+        msg: mapCaptureErrorMessage(error),
       })
     } finally {
-      setExportingType(null)
+      setCapturingAction(null)
+    }
+  }
+
+  function handleDownloadFromModal(format: 'pdf' | 'png') {
+    if (!capturedImage) return
+    const fileName = getExportFileName()
+    if (format === 'png') {
+      downloadCapturedImageAsPng(capturedImage, fileName)
+      setCaptureFeedback({
+        ok: true,
+        msg: `Imagem salva com sucesso (${fileName}.png)!`,
+      })
+    } else {
+      downloadCapturedImageAsPdf(capturedImage, fileName, {
+        title: 'Lavras Notícias — Google Analytics 4',
+        domain: 'lavrasnoticias.com',
+        capturedAtLabel: formatCapturedAtLabel(capturedImage.capturedAt),
+      })
+      setCaptureFeedback({
+        ok: true,
+        msg: `Relatório PDF salvo com sucesso (${fileName}.pdf)!`,
+      })
+    }
+  }
+
+  async function handleSaveEmbedUrl(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingEmbedUrl(true)
+    setConfigFeedback(null)
+
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lookerStudioEmbedUrl: draftEmbedUrl }),
+      })
+
+      const json = await res.json()
+      if (!res.ok) {
+        setConfigFeedback({
+          ok: false,
+          msg: json.error || 'Não foi possível salvar a URL de incorporação.',
+        })
+        return
+      }
+
+      const nextUrl = json.settings?.lookerStudioEmbedUrl?.trim() || FALLBACK_EMBED_URL
+      setEmbedUrl(nextUrl)
+      setDraftEmbedUrl(nextUrl)
+      setIframeKey((k) => k + 1)
+      setConfigFeedback({
+        ok: true,
+        msg: 'URL do painel oficial atualizada e aplicada ao visualizador!',
+      })
+    } catch {
+      setConfigFeedback({
+        ok: false,
+        msg: 'Falha de comunicação ao salvar a URL de incorporação.',
+      })
+    } finally {
+      setSavingEmbedUrl(false)
     }
   }
 
@@ -106,11 +236,13 @@ export default function AnalyticsPage() {
     setSendingEmail(true)
     setEmailStatus(null)
     try {
-      const freq = period === '15' ? 'biweekly' : 'monthly'
       const res = await fetch('/api/analytics/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ frequency: freq, force: true }),
+        body: JSON.stringify({
+          frequency: settings?.reportFrequency || 'monthly',
+          force: true,
+        }),
       })
       const json = await res.json()
       if (json.success) {
@@ -131,63 +263,65 @@ export default function AnalyticsPage() {
     }
   }
 
-  const hasLookerEmbed = Boolean(data?.ga.lookerStudioEmbedUrl)
+  const isAdmin = userRole === 'ADMIN'
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
-      {/* Barra Superior Executiva (ocultada na impressão) */}
-      <div className="no-print bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-5">
+    <div className="max-w-7xl mx-auto space-y-5">
+      {/* Cabeçalho e Barra de Ações */}
+      <div className="no-print bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-sm space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+            <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Google Analytics 4 Ativo</span>
-              <span className="text-emerald-900 font-mono font-bold">
-                {data?.ga.measurementId || 'G-N6DSK7ZNSL'}
+              <span>Google Analytics 4 · lavrasnoticias.com</span>
+              <span className="text-emerald-950 font-mono font-bold">
+                {settings?.gaMeasurementId || 'G-N6DSK7ZNSL'}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-archivo-black text-slate-900 tracking-tight">
-              Google Analytics &amp; Exportação de Relatórios
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-archivo-black text-slate-900 tracking-tight flex items-center gap-2.5">
+              <BarChart3 className="w-7 h-7 text-primary shrink-0" />
+              Google Analytics (Painel Oficial Embutido)
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
-              Visualização da tela inicial do Google Analytics para{' '}
-              <strong>Lavras Notícias</strong> com pré-visualização e exportação direta em{' '}
-              <strong>PDF</strong> e <strong>Imagem (PNG)</strong>.
+            <p className="text-xs sm:text-sm text-slate-500 max-w-3xl">
+              Visualização direta e oficial do relatório do Google Analytics via Looker Studio para{' '}
+              <strong>lavrasnoticias.com</strong>, com captura da tela real para{' '}
+              <strong>pré-visualização</strong> e download em <strong>PDF</strong> ou{' '}
+              <strong>Imagem (PNG)</strong>.
             </p>
           </div>
 
-          {/* Ações de Atualização e Exportação */}
+          {/* Ações */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => loadData(period)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors disabled:opacity-50"
+              onClick={() => setIframeKey((k) => k + 1)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              <span>Atualizar</span>
+              <RefreshCw size={14} />
+              <span>Recarregar Painel</span>
             </button>
 
             <button
               type="button"
-              disabled={!data || loading}
-              onClick={() => {
-                setPreviewFormat('pdf')
-                setShowPreviewModal(true)
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-sm disabled:opacity-50"
+              disabled={capturingAction !== null || loading}
+              onClick={() => runCapture('preview')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              <Eye size={14} />
+              {capturingAction === 'preview' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Eye size={14} />
+              )}
               <span>Pré-visualizar Exportação</span>
             </button>
 
             <button
               type="button"
-              disabled={!data || loading || exportingType !== null}
-              onClick={() => handleExport('pdf', false)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm disabled:opacity-50"
+              disabled={capturingAction !== null || loading}
+              onClick={() => runCapture('pdf')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {exportingType === 'pdf' ? (
+              {capturingAction === 'pdf' ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 <FileDown size={14} />
@@ -197,11 +331,11 @@ export default function AnalyticsPage() {
 
             <button
               type="button"
-              disabled={!data || loading || exportingType !== null}
-              onClick={() => handleExport('png', false)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors shadow-sm disabled:opacity-50"
+              disabled={capturingAction !== null || loading}
+              onClick={() => runCapture('png')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
             >
-              {exportingType === 'png' ? (
+              {capturingAction === 'png' ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 <ImageIcon size={14} />
@@ -210,94 +344,140 @@ export default function AnalyticsPage() {
             </button>
 
             <a
+              href={fullReportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
+            >
+              <Maximize2 size={13} />
+              <span>Abrir em Tela Cheia</span>
+            </a>
+
+            <a
               href="https://analytics.google.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
             >
               <span>Abrir GA4</span>
               <ExternalLink size={12} />
             </a>
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfigFeedback(null)
+                  setShowConfigPanel((prev) => !prev)
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                  showConfigPanel
+                    ? 'border-primary bg-red-50 text-primary'
+                    : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <Settings2 size={13} />
+                <span>Configurar Embed</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Barra de Período + Alternador Looker Studio (se configurado) */}
-        <div className="pt-4 border-t border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 uppercase tracking-wider mr-1">
-              <Calendar size={14} className="text-slate-400" />
-              Período:
-            </span>
-            <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold gap-1">
-              {(
-                [
-                  { id: '7', label: '7 dias' },
-                  { id: '15', label: '15 dias' },
-                  { id: '28', label: '28 dias (GA4)' },
-                  { id: '30', label: '30 dias' },
-                  { id: '90', label: '90 dias' },
-                ] as Array<{ id: PeriodOption; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setPeriod(opt.id)}
-                  className={`px-3 py-1.5 rounded-lg transition-all ${
-                    period === opt.id
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {hasLookerEmbed && (
-            <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-semibold self-start md:self-auto">
+        {/* Painel retrátil de configuração da URL do Looker Studio */}
+        {showConfigPanel && isAdmin && (
+          <form
+            onSubmit={handleSaveEmbedUrl}
+            className="pt-4 border-t border-slate-200 space-y-3 bg-slate-50/70 rounded-xl p-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Link Oficial de Incorporação (Google Looker Studio)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Cole a URL de incorporação ou o código <code className="bg-slate-200/80 px-1 rounded">&lt;iframe&gt;</code> completo gerado no Looker Studio.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setViewMode('ga4_home')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  viewMode === 'ga4_home'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={() => setShowConfigPanel(false)}
+                className="text-slate-400 hover:text-slate-700 self-end sm:self-auto cursor-pointer p-1"
+                aria-label="Fechar configuração"
               >
-                Tela Inicial GA4
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('looker')}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
-                  viewMode === 'looker'
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Painel Looker Studio
+                <X size={16} />
               </button>
             </div>
-          )}
-        </div>
 
-        {exportFeedback && (
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                required
+                value={draftEmbedUrl}
+                onChange={(e) => setDraftEmbedUrl(e.target.value)}
+                placeholder="https://lookerstudio.google.com/embed/reporting/..."
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-mono focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+              <button
+                type="submit"
+                disabled={savingEmbedUrl}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-60 text-white px-5 py-2.5 text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                {savingEmbedUrl ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Save size={14} />
+                )}
+                <span>Salvar URL do Painel</span>
+              </button>
+            </div>
+
+            <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+              <span>• No Looker Studio: <strong>Arquivo → Incorporar relatório → Ativar incorporação</strong></span>
+              <span>• Compartilhamento: <strong>Qualquer pessoa com o link pode ver</strong></span>
+              <span>• Fonte GA4: <strong>Credenciais do proprietário</strong></span>
+            </div>
+
+            {configFeedback && (
+              <div
+                className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
+                  configFeedback.ok
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-red-50 text-red-800 border border-red-200'
+                }`}
+              >
+                {configFeedback.ok ? (
+                  <CheckCircle2 size={15} className="shrink-0" />
+                ) : (
+                  <AlertCircle size={15} className="shrink-0" />
+                )}
+                <span>{configFeedback.msg}</span>
+              </div>
+            )}
+          </form>
+        )}
+
+        {/* Feedback da captura / exportação */}
+        {captureFeedback && (
           <div
             className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 ${
-              exportFeedback.ok
+              captureFeedback.ok
                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                : 'bg-amber-50 text-amber-900 border border-amber-200'
             }`}
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 size={15} className="shrink-0" />
-              <span>{exportFeedback.msg}</span>
+              {captureFeedback.ok ? (
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle size={15} className="shrink-0 text-amber-600" />
+              )}
+              <span>{captureFeedback.msg}</span>
             </div>
             <button
               type="button"
-              onClick={() => setExportFeedback(null)}
-              className="text-slate-400 hover:text-slate-700"
+              onClick={() => setCaptureFeedback(null)}
+              className="text-slate-400 hover:text-slate-700 cursor-pointer p-0.5"
+              aria-label="Fechar aviso"
             >
               <X size={14} />
             </button>
@@ -305,60 +485,110 @@ export default function AnalyticsPage() {
         )}
       </div>
 
-      {/* Conteúdo Principal: Tela Inicial GA4 Embutida ou Looker Studio */}
-      {loading && !data ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-400">
-          Carregando painel do Google Analytics...
+      {/* Controles de Altura do Quadro */}
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+        <p className="text-xs text-slate-500 flex items-center gap-1.5">
+          <Camera size={14} className="text-slate-400 shrink-0" />
+          <span>
+            Ao clicar em <strong>Pré-visualizar</strong> ou <strong>Exportar</strong>, confirme a guia atual no navegador para gerar a imagem/PDF exato do relatório exibido abaixo.
+          </span>
+        </p>
+
+        <div className="inline-flex p-1 rounded-xl bg-slate-200/70 border border-slate-200 text-xs font-semibold self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => setIframeHeightMode('default')}
+            className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+              iframeHeightMode === 'default'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Altura Padrão (780px)
+          </button>
+          <button
+            type="button"
+            onClick={() => setIframeHeightMode('expanded')}
+            className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+              iframeHeightMode === 'expanded'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Expandido (1050px)
+          </button>
         </div>
-      ) : viewMode === 'looker' && hasLookerEmbed ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-sm">
+      </div>
+
+      {/* Área Principal Capturável: Iframe Real do Google Looker Studio */}
+      <div
+        ref={embedContainerRef}
+        className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+      >
+        {/* Faixa de identificação do domínio */}
+        <div className="bg-slate-900 text-white px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs sm:text-sm">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-400" />
+            <strong className="font-archivo-black tracking-wide">lavrasnoticias.com</strong>
+            <span className="text-slate-400">·</span>
+            <span className="text-slate-300 text-xs">
+              Relatório Oficial Google Analytics 4 (Looker Studio)
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-slate-300">
+            {settings?.gaMeasurementId || 'G-N6DSK7ZNSL'}
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="h-[620px] sm:h-[780px] flex flex-col items-center justify-center gap-3 text-slate-400">
+            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+            <p className="text-sm font-medium">Carregando painel oficial do Google Analytics...</p>
+          </div>
+        ) : (
           <iframe
-            src={data?.ga.lookerStudioEmbedUrl}
-            title="Relatório Google Analytics — Looker Studio"
-            className="w-full min-h-[680px] rounded-xl border border-slate-200"
+            key={`${embedUrl}-${iframeKey}`}
+            src={embedUrl}
+            title="Google Analytics 4 — Lavras Notícias (Looker Studio)"
+            className={`w-full border-0 bg-white block transition-all ${
+              iframeHeightMode === 'expanded'
+                ? 'h-[760px] sm:h-[1050px]'
+                : 'h-[620px] sm:h-[780px]'
+            }`}
             allowFullScreen
             sandbox="allow-storage-access-by-user-activation allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           />
-        </div>
-      ) : (
-        data && (
-          <AnalyticsExportSheet
-            ref={liveSheetRef}
-            data={data}
-            activeMetric={activeMetric}
-            onSelectMetric={setActiveMetric}
-          />
-        )
-      )}
+        )}
+      </div>
 
-      {/* Disparo de Relatório Periódico por E-mail (ocultado na impressão) */}
-      <div className="no-print bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 md:p-8 text-white shadow-md">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-blue-300">
+      {/* Barra Compacta de Envio Periódico por E-mail */}
+      <div className="no-print bg-slate-900 rounded-2xl p-5 sm:p-6 text-white shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300">
               <Mail size={14} />
-              <span>Envio de Relatório Periódico</span>
+              <span>Envio Automático por E-mail</span>
             </div>
-            <h3 className="text-xl font-archivo-black tracking-tight">
-              Entregar Relatório Executivo por E-mail
+            <h3 className="text-base sm:text-lg font-archivo-black tracking-tight">
+              Disparar Resumo Executivo por E-mail
             </h3>
-            <p className="text-xs text-slate-300 max-w-xl leading-relaxed">
-              Dispara o relatório consolidado de audiência formatado em HTML diretamente para a caixa de entrada cadastrada.
-              {data?.reporting.recipientEmail && (
+            <p className="text-xs text-slate-300 max-w-xl">
+              Envia o relatório HTML consolidado para a caixa de entrada configurada.
+              {settings?.reportRecipientEmail && (
                 <>
                   {' '}
-                  Destinatário configurado: <strong>{data.reporting.recipientEmail}</strong>.
+                  Destinatário: <strong>{settings.reportRecipientEmail}</strong>.
                 </>
               )}
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleSendEmail}
               disabled={sendingEmail}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-bold bg-primary hover:bg-blue-600 text-white transition-colors shadow-sm disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white transition-colors disabled:opacity-50 cursor-pointer"
             >
               <Send size={14} className={sendingEmail ? 'animate-pulse' : ''} />
               <span>{sendingEmail ? 'Enviando...' : 'Disparar Relatório Agora'}</span>
@@ -367,7 +597,7 @@ export default function AnalyticsPage() {
             <Link
               href="/api/analytics/report?format=html"
               target="_blank"
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition-colors border border-white/20"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition-colors border border-white/20"
             >
               <Printer size={14} />
               <span>Pré-visualizar HTML</span>
@@ -389,37 +619,36 @@ export default function AnalyticsPage() {
         )}
       </div>
 
-      {/* Modal de Pré-visualização da Exportação (PDF A4 / Imagem PNG) */}
-      {showPreviewModal && data && (
+      {/* Modal de Pré-visualização Real (Captura da Tela Embutida) */}
+      {showPreviewModal && capturedImage && (
         <div
-          className="no-print fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex flex-col"
+          className="no-print fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex flex-col"
           role="dialog"
           aria-modal="true"
           aria-label="Pré-visualização da Exportação"
         >
-          {/* Cabeçalho Fixo do Modal */}
+          {/* Barra Superior do Modal */}
           <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-sm">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 text-[#1a73e8] flex items-center justify-center shrink-0">
-                <Eye size={17} />
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                <Eye size={18} />
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-archivo-black text-slate-900">
                   Pré-visualização da Exportação
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Confira exatamente como o relatório será salvo antes de baixar
+                  Captura real realizada em {formatCapturedAtLabel(capturedImage.capturedAt)} ({capturedImage.width} × {capturedImage.height}px)
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Alternador Visual PDF / PNG */}
               <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold mr-1">
                 <button
                   type="button"
                   onClick={() => setPreviewFormat('pdf')}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                     previewFormat === 'pdf'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -430,7 +659,7 @@ export default function AnalyticsPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewFormat('png')}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
                     previewFormat === 'png'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -442,36 +671,40 @@ export default function AnalyticsPage() {
 
               <button
                 type="button"
-                disabled={exportingType !== null}
-                onClick={() => handleExport('pdf', true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors disabled:opacity-50"
+                disabled={capturingAction !== null}
+                onClick={() => runCapture('preview')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {exportingType === 'pdf' ? (
+                {capturingAction === 'preview' ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
-                  <Download size={14} />
+                  <Camera size={14} />
                 )}
-                <span>Baixar PDF</span>
+                <span>Recapturar Agora</span>
               </button>
 
               <button
                 type="button"
-                disabled={exportingType !== null}
-                onClick={() => handleExport('png', true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors disabled:opacity-50"
+                onClick={() => handleDownloadFromModal('pdf')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
               >
-                {exportingType === 'png' ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <ImageIcon size={14} />
-                )}
+                <Download size={14} />
+                <span>Baixar PDF (A4)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDownloadFromModal('png')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors cursor-pointer"
+              >
+                <ImageIcon size={14} />
                 <span>Baixar Imagem (PNG)</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer"
               >
                 <Printer size={14} />
                 <span>Imprimir</span>
@@ -481,29 +714,45 @@ export default function AnalyticsPage() {
                 type="button"
                 onClick={() => setShowPreviewModal(false)}
                 aria-label="Fechar pré-visualização"
-                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
           </div>
 
-          {/* Corpo Rolável com Moldura A4 / PNG */}
-          <div className="flex-1 overflow-auto p-4 sm:p-8">
-            <div
-              className={`mx-auto transition-all ${
-                previewFormat === 'pdf'
-                  ? 'w-[860px] bg-white shadow-2xl ring-1 ring-white/20 rounded-xl'
-                  : 'w-[920px] bg-white shadow-2xl ring-1 ring-white/20 rounded-xl'
-              }`}
-            >
-              <AnalyticsExportSheet
-                ref={previewSheetRef}
-                data={data}
-                activeMetric={activeMetric}
-                forExportPreview
-              />
-            </div>
+          {/* Área Rolável com Moldura Fiel ao Formato Selecionado */}
+          <div className="flex-1 overflow-auto p-4 sm:p-8 flex items-start justify-center">
+            {previewFormat === 'pdf' ? (
+              <div className="bg-white rounded-xl shadow-2xl border border-slate-200 p-6 sm:p-8 w-full max-w-[980px] space-y-4">
+                <div className="border-b border-slate-200 pb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-base">
+                      Lavras Notícias — Google Analytics 4
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      lavrasnoticias.com • Capturado em {formatCapturedAtLabel(capturedImage.capturedAt)}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2.5 py-1 rounded-md">
+                    Folha A4 ({capturedImage.width > capturedImage.height * 1.1 ? 'Paisagem' : 'Retrato'})
+                  </span>
+                </div>
+                <img
+                  src={capturedImage.dataUrl}
+                  alt="Pré-visualização da captura real do Google Analytics"
+                  className="w-full h-auto rounded-lg border border-slate-200 block"
+                />
+              </div>
+            ) : (
+              <div className="bg-white rounded-xl shadow-2xl border border-slate-200 p-3 w-full max-w-[1040px]">
+                <img
+                  src={capturedImage.dataUrl}
+                  alt="Pré-visualização da imagem PNG do Google Analytics"
+                  className="w-full h-auto rounded-lg block"
+                />
+              </div>
+            )}
           </div>
         </div>
       )}

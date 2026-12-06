@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { prisma } from '@/lib/prisma'
 import { getCurrentAdmin } from '@/lib/auth'
-import { getSiteSeoSettings } from '@/lib/seo'
+import { getSiteSeoSettings, normalizeLookerStudioEmbedUrl } from '@/lib/seo'
 import { isValidGaMeasurementId, isValidGtmId } from '@/lib/analytics-events'
 
 function extractGoogleVerificationToken(raw: string): string {
@@ -41,12 +41,13 @@ export async function PUT(request: Request) {
         ? 'biweekly'
         : 'monthly'
     const reportEnabled = Boolean(body.reportEnabled)
-    const lookerStudioEmbedUrl = String(body.lookerStudioEmbedUrl || '').trim()
+    const lookerStudioEmbedUrl = normalizeLookerStudioEmbedUrl(
+      String(body.lookerStudioEmbedUrl || '')
+    )
 
     if (
       lookerStudioEmbedUrl &&
-      !lookerStudioEmbedUrl.startsWith('https://lookerstudio.google.com/embed/') &&
-      !lookerStudioEmbedUrl.startsWith('https://datastudio.google.com/embed/')
+      !lookerStudioEmbedUrl.startsWith('https://lookerstudio.google.com/embed/')
     ) {
       return NextResponse.json(
         {
@@ -109,5 +110,57 @@ export async function PUT(request: Request) {
   } catch (error) {
     console.error('Update SEO settings error:', error)
     return NextResponse.json({ error: 'Erro ao salvar configurações' }, { status: 500 })
+  }
+}
+
+export async function PATCH(request: Request) {
+  const admin = await getCurrentAdmin()
+  if (!admin) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 })
+
+  if (admin.role !== 'ADMIN') {
+    return NextResponse.json(
+      { error: 'Apenas administradores podem alterar a URL do relatório incorporado.' },
+      { status: 403 }
+    )
+  }
+
+  try {
+    const body = await request.json()
+    const lookerStudioEmbedUrl = normalizeLookerStudioEmbedUrl(
+      String(body.lookerStudioEmbedUrl || '')
+    )
+
+    if (
+      lookerStudioEmbedUrl &&
+      !lookerStudioEmbedUrl.startsWith('https://lookerstudio.google.com/embed/')
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'URL do Looker Studio inválida. Informe o link de incorporação (https://lookerstudio.google.com/embed/...) ou de visualização do relatório.',
+        },
+        { status: 400 }
+      )
+    }
+
+    await prisma.siteSetting.upsert({
+      where: { key: 'looker_studio_embed_url' },
+      update: { value: lookerStudioEmbedUrl },
+      create: { key: 'looker_studio_embed_url', value: lookerStudioEmbedUrl },
+    })
+
+    revalidatePath('/', 'layout')
+
+    const updated = await getSiteSeoSettings()
+    return NextResponse.json({
+      success: true,
+      settings: updated,
+    })
+  } catch (error) {
+    console.error('Patch Looker Studio embed URL error:', error)
+    return NextResponse.json(
+      { error: 'Erro ao atualizar a URL de incorporação do Looker Studio' },
+      { status: 500 }
+    )
   }
 }
