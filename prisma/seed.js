@@ -54,7 +54,19 @@ async function main() {
       role: 'ADMIN',
     },
   })
-  console.log('✅ Equipe inicial pronta: Marta e Administrador')
+
+  const shirleiPassword = await bcrypt.hash('Shirlei@2026', 10)
+  await prisma.user.upsert({
+    where: { email: 'shirlei@lavrasnoticias.com' },
+    update: {},
+    create: {
+      email: 'shirlei@lavrasnoticias.com',
+      name: 'Shirlei',
+      password: shirleiPassword,
+      role: 'ADMIN',
+    },
+  })
+  console.log('✅ Equipe inicial pronta: Marta, Administrador e Shirlei')
 
   // 2. Categories — Substituição exata conforme solicitado pela redação
   const renames = [
