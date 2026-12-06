@@ -30,7 +30,7 @@ import {
 } from '@/lib/analytics-export'
 
 const FALLBACK_EMBED_URL =
-  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4'
+  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4/page/kIV1C'
 
 interface SeoAnalyticsSettings {
   gaMeasurementId: string

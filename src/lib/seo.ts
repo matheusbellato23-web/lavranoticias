@@ -34,7 +34,7 @@ const SETTING_KEYS = [
 ]
 
 export const DEFAULT_LOOKER_STUDIO_EMBED_URL =
-  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4'
+  'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4/page/kIV1C'
 
 /**
  * Normaliza URLs ou snippets <iframe> do Google Looker Studio / Data Studio
@@ -52,15 +52,15 @@ export function normalizeLookerStudioEmbedUrl(raw: string): string {
 
   // Converte links de visualização (/reporting/...) em URL oficial de embed (/embed/reporting/...)
   const reportingMatch = candidate.match(
-    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com\/(?:u\/\d+\/)?reporting\/(.+)$/i
+    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com:?\/(?:u\/\d+\/)?reporting\/(.+)$/i
   )
   if (reportingMatch?.[1]) {
     return `https://lookerstudio.google.com/embed/reporting/${reportingMatch[1]}`
   }
 
-  // Normaliza domínio legado datastudio.google.com/embed/... para lookerstudio.google.com/embed/...
+  // Normaliza domínio legado datastudio.google.com(:)/embed/... para lookerstudio.google.com/embed/...
   const embedMatch = candidate.match(
-    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com\/(?:u\/\d+\/)?embed\/(.+)$/i
+    /^https?:\/\/(?:lookerstudio|datastudio)\.google\.com:?\/(?:u\/\d+\/)?embed\/(.+)$/i
   )
   if (embedMatch?.[1]) {
     return `https://lookerstudio.google.com/embed/${embedMatch[1]}`

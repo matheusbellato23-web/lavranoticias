@@ -387,7 +387,7 @@ async function main() {
     update: {},
     create: {
       key: 'looker_studio_embed_url',
-      value: 'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4',
+      value: 'https://lookerstudio.google.com/embed/reporting/cbcf94e6-473f-4cf3-abca-a5f93ef33aa4/page/kIV1C',
     },
   })
 
