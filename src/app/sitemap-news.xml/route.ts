@@ -2,13 +2,14 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { SITE_URL, SITE_NAME } from '@/lib/constants'
 import { escapeXml } from '@/lib/seo'
+import { getPublicPostWhere } from '@/lib/posts'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
     const posts = await prisma.post.findMany({
-      where: { published: true },
+      where: getPublicPostWhere(),
       select: {
         title: true,
         slug: true,

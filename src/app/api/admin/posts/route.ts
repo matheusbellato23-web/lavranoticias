@@ -64,10 +64,35 @@ export async function POST(request: Request) {
       featured,
       published,
       publishedAt,
+      scheduleMode,
     } = body
 
     if (!title || !content) {
       return NextResponse.json({ error: 'Título e conteúdo são obrigatórios' }, { status: 400 })
+    }
+
+    const now = new Date()
+    const parsedPublishedAt = fromBrazilDateTimeLocal(publishedAt)
+    if (publishedAt !== undefined && String(publishedAt).trim() !== '' && !parsedPublishedAt) {
+      return NextResponse.json({ error: 'Data e hora informadas são inválidas.' }, { status: 400 })
+    }
+
+    let effectivePublished = Boolean(published)
+    let effectivePublishedAt = parsedPublishedAt || now
+
+    if (scheduleMode === 'draft') {
+      effectivePublished = false
+    } else if (scheduleMode === 'schedule') {
+      if (!parsedPublishedAt || parsedPublishedAt.getTime() <= now.getTime()) {
+        return NextResponse.json(
+          { error: 'Para agendar a publicação, informe uma data e hora futura (Horário de Brasília).' },
+          { status: 400 }
+        )
+      }
+      effectivePublished = true
+      effectivePublishedAt = parsedPublishedAt
+    } else if (scheduleMode === 'now') {
+      effectivePublished = true
     }
 
     // Generate or sanitize slug
@@ -94,9 +119,10 @@ export async function POST(request: Request) {
     )
 
     const isFeatured = Boolean(featured)
-    if (isFeatured) {
+    const isLiveNow = effectivePublished && effectivePublishedAt.getTime() <= now.getTime()
+    if (isFeatured && isLiveNow) {
       await prisma.post.updateMany({
-        where: { featured: true },
+        where: { featured: true, publishedAt: { lte: now } },
         data: { featured: false },
       })
     }
@@ -115,8 +141,8 @@ export async function POST(request: Request) {
             ? { connect: validCategories.map((c) => ({ id: c.id })) }
             : undefined,
         featured: isFeatured,
-        published: Boolean(published),
-        publishedAt: fromBrazilDateTimeLocal(publishedAt) || new Date(),
+        published: effectivePublished,
+        publishedAt: effectivePublishedAt,
         userId: dbUser?.id ?? null,
       },
       include: { category: true, categories: true },

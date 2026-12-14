@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { prisma } from './prisma'
 import { SITE_NAME, SITE_URL } from './constants'
 import { getSiteSeoSettings, type ReportFrequency, type SiteSeoSettings } from './seo'
+import { getPublicPostWhere } from './posts'
 
 export interface ReportPeriod {
   frequency: ReportFrequency
@@ -711,6 +712,10 @@ export async function fetchGa4HomeDashboard(
 }
 
 async function fetchPortalDatabaseMetrics(period: ReportPeriod): Promise<PortalDbMetrics> {
+  const now = new Date()
+  const publicWhere = getPublicPostWhere(now)
+  const periodEndBound = period.endDateObj < now ? period.endDateObj : now
+
   const [
     publishedPostsTotal,
     postsPublishedInPeriod,
@@ -720,15 +725,15 @@ async function fetchPortalDatabaseMetrics(period: ReportPeriod): Promise<PortalD
     upcomingEventsTotal,
     topPosts,
   ] = await Promise.all([
-    prisma.post.count({ where: { published: true } }),
+    prisma.post.count({ where: publicWhere }),
     prisma.post.count({
       where: {
         published: true,
-        publishedAt: { gte: period.startDateObj, lte: period.endDateObj },
+        publishedAt: { gte: period.startDateObj, lte: periodEndBound },
       },
     }),
     prisma.post.aggregate({
-      where: { published: true },
+      where: publicWhere,
       _sum: { views: true },
     }),
     prisma.lead.count({
@@ -739,7 +744,7 @@ async function fetchPortalDatabaseMetrics(period: ReportPeriod): Promise<PortalD
     prisma.job.count({ where: { published: true } }),
     prisma.event.count({ where: { published: true } }),
     prisma.post.findMany({
-      where: { published: true },
+      where: publicWhere,
       include: { category: true },
       orderBy: [{ views: 'desc' }, { publishedAt: 'desc' }],
       take: 10,

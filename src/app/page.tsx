@@ -15,6 +15,7 @@ import {
   EMERGENCY_NUMBERS,
 } from '@/lib/constants'
 import { formatBrDate } from '@/lib/date'
+import { getPublicPostWhere } from '@/lib/posts'
 
 // Always fetch fresh posts/events/jobs from DB
 export const dynamic = 'force-dynamic'
@@ -41,7 +42,7 @@ function InstagramMark({ className = 'h-4 w-4' }: { className?: string }) {
 export default async function HomePage() {
   const [recentPosts, events, jobs] = await Promise.all([
     prisma.post.findMany({
-      where: { published: true },
+      where: getPublicPostWhere(),
       include: { category: true, categories: true },
       orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
       take: 24,

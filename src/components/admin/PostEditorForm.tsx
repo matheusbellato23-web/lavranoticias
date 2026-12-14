@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { formatArticleHtml } from '@/lib/formatArticleHtml'
-import { toBrazilDateTimeLocal } from '@/lib/date'
+import { fromBrazilDateTimeLocal, formatBrDateTime, toBrazilDateTimeLocal } from '@/lib/date'
 import RichTextEditor from './RichTextEditor'
 import {
   ArrowLeft,
@@ -21,6 +21,8 @@ import {
   Trash2,
   Send,
   FileEdit,
+  CalendarClock,
+  Clock,
 } from 'lucide-react'
 
 interface CategoryOption {
@@ -47,6 +49,8 @@ interface PostEditorProps {
   isEditing?: boolean
 }
 
+type PublishMode = 'now' | 'schedule' | 'draft'
+
 interface LocalDraftSnapshot {
   title: string
   slug: string
@@ -57,11 +61,46 @@ interface LocalDraftSnapshot {
   selectedCategoryIds: string[]
   featured: boolean
   publishedAt?: string
+  publishMode?: PublishMode
   serverDraftId: string | null
   savedAt: string
 }
 
 type AutoSaveStatus = 'idle' | 'saving' | 'saved_server' | 'saved_local' | 'offline'
+
+function getNextFullHourBrLocal(): string {
+  const nextHourMs = Math.ceil((Date.now() + 30 * 60 * 1000) / 3600000) * 3600000
+  return toBrazilDateTimeLocal(new Date(nextHourMs))
+}
+
+function getBrazilPresetDateTime(daysAhead: number, hour: number, minute = 0): string {
+  const todayBr = toBrazilDateTimeLocal(new Date()).slice(0, 10)
+  const midDay = new Date(`${todayBr}T12:00:00-03:00`)
+  midDay.setUTCDate(midDay.getUTCDate() + daysAhead)
+  const targetDayBr = toBrazilDateTimeLocal(midDay).slice(0, 10)
+  return `${targetDayBr}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+function getPlusHoursBrLocal(hours: number): string {
+  return toBrazilDateTimeLocal(new Date(Date.now() + hours * 3600000))
+}
+
+function resolveInitialPublishMode(
+  initialData: PostEditorProps['initialData'],
+  isEditing: boolean
+): PublishMode {
+  if (isEditing && initialData?.published === false) {
+    return 'draft'
+  }
+  if (
+    initialData?.published &&
+    initialData.publishedAt &&
+    new Date(initialData.publishedAt).getTime() > Date.now()
+  ) {
+    return 'schedule'
+  }
+  return 'now'
+}
 
 export default function PostEditorForm({ initialData = {}, isEditing = false }: PostEditorProps) {
   const router = useRouter()
@@ -88,10 +127,14 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       : []
   )
   const [featured, setFeatured] = useState(initialData.featured || false)
+  const [publishMode, setPublishMode] = useState<PublishMode>(() =>
+    resolveInitialPublishMode(initialData, isEditing)
+  )
   const [published, setPublished] = useState(initialData.published ?? true)
   const [publishedAt, setPublishedAt] = useState(
     initialData.publishedAt ? toBrazilDateTimeLocal(initialData.publishedAt) : ''
   )
+  const [minScheduleDateTime, setMinScheduleDateTime] = useState('')
 
   const [isOnline, setIsOnline] = useState(true)
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>('idle')
@@ -111,8 +154,10 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
 
   // Pré-preenche data e hora atual de Brasília na criação de um novo artigo (sem causar mismatch SSR)
   useEffect(() => {
+    const nowLocal = toBrazilDateTimeLocal(new Date())
+    setMinScheduleDateTime(nowLocal)
     if (!initialData.publishedAt) {
-      setPublishedAt((prev) => prev || toBrazilDateTimeLocal(new Date()))
+      setPublishedAt((prev) => prev || nowLocal)
     }
   }, [initialData.publishedAt])
 
@@ -185,11 +230,12 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
 
   // Monta payload comum
   const buildPayload = useCallback(
-    (publishFlag: boolean) => {
+    (targetMode: PublishMode, overridePublishedAt?: string) => {
       const thematicId = selectedCategoryIds.find((id) => {
         const cat = categories.find((c) => c.id === id)
         return cat && cat.slug !== 'todas-as-noticias'
       })
+      const effectiveDateStr = overridePublishedAt ?? publishedAt
       return {
         title: title.trim(),
         slug: slug.trim(),
@@ -200,8 +246,9 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         categoryId: thematicId || selectedCategoryIds[0] || null,
         categoryIds: selectedCategoryIds,
         featured,
-        published: publishFlag,
-        ...(publishedAt ? { publishedAt } : {}),
+        published: targetMode !== 'draft',
+        scheduleMode: targetMode,
+        ...(effectiveDateStr ? { publishedAt: effectiveDateStr } : {}),
       }
     },
     [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, categories]
@@ -234,6 +281,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         selectedCategoryIds,
         featured,
         publishedAt,
+        publishMode,
         serverDraftId: draftId,
         savedAt: new Date().toISOString(),
       }
@@ -246,7 +294,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     } catch {
       // Ignora erro de quota do localStorage
     }
-  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, draftId, storageKey, loading])
+  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, publishMode, draftId, storageKey, loading])
 
   // Função de auto-salvamento de rascunho no servidor (published: false)
   const saveDraftToServer = useCallback(async (): Promise<string | null> => {
@@ -256,7 +304,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       return draftIdRef.current
     }
 
-    // Se o artigo já está publicado em produção e o usuário está apenas editando,
+    // Se o artigo já está publicado ou agendado no servidor e o usuário está apenas editando,
     // não sobrescrevemos para rascunho automaticamente (mantemos backup local até clicar em Salvar).
     if (isEditing && initialData.published) {
       return draftIdRef.current
@@ -268,7 +316,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       return draftIdRef.current
     }
 
-    const payload = buildPayload(false)
+    const payload = buildPayload('draft')
     const snapshotJson = JSON.stringify(payload)
     if (snapshotJson === lastServerSnapshotRef.current) {
       return draftIdRef.current
@@ -357,7 +405,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         clearTimeout(autoSaveTimerRef.current)
       }
     }
-  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, isOnline, saveDraftToServer])
+  }, [title, slug, excerpt, content, coverImage, authorName, selectedCategoryIds, featured, publishedAt, publishMode, isOnline, saveDraftToServer])
 
   // Quando a internet voltar (offline -> online), sincroniza imediatamente o rascunho local com o servidor
   useEffect(() => {
@@ -386,6 +434,10 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     }
     setFeatured(Boolean(recoveredDraft.featured))
     if (recoveredDraft.publishedAt) setPublishedAt(recoveredDraft.publishedAt)
+    if (recoveredDraft.publishMode) {
+      setPublishMode(recoveredDraft.publishMode)
+      setPublished(recoveredDraft.publishMode !== 'draft')
+    }
     if (recoveredDraft.serverDraftId && !draftIdRef.current) {
       draftIdRef.current = recoveredDraft.serverDraftId
       setDraftId(recoveredDraft.serverDraftId)
@@ -442,7 +494,45 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     }
   }
 
-  const submitPost = async (publishTarget: boolean) => {
+  const handleSelectPublishMode = (mode: PublishMode) => {
+    setPublishMode(mode)
+    setError('')
+
+    if (mode === 'draft') {
+      setPublished(false)
+      return
+    }
+
+    setPublished(true)
+    const nowLocal = toBrazilDateTimeLocal(new Date())
+    setMinScheduleDateTime(nowLocal)
+
+    if (mode === 'now') {
+      const parsed = fromBrazilDateTimeLocal(publishedAt)
+      if (parsed && parsed.getTime() > Date.now()) {
+        setPublishedAt(nowLocal)
+      }
+      return
+    }
+
+    if (mode === 'schedule') {
+      const parsed = fromBrazilDateTimeLocal(publishedAt)
+      if (!parsed || parsed.getTime() <= Date.now()) {
+        setPublishedAt(getNextFullHourBrLocal())
+      }
+    }
+  }
+
+  const handlePublishedAtChange = (val: string) => {
+    setPublishedAt(val)
+    const parsed = fromBrazilDateTimeLocal(val)
+    if (parsed && parsed.getTime() > Date.now() && publishMode === 'now') {
+      setPublishMode('schedule')
+      setPublished(true)
+    }
+  }
+
+  const submitPost = async (targetMode: PublishMode) => {
     const plainTextCheck = content.replace(/<[^>]+>/g, '').trim()
     const hasMedia = /<(img|video|iframe)\b/i.test(content)
     if (!title.trim()) {
@@ -454,6 +544,23 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       return
     }
 
+    let overridePublishedAt: string | undefined
+    if (targetMode === 'schedule') {
+      const scheduledDate = fromBrazilDateTimeLocal(publishedAt)
+      if (!scheduledDate || scheduledDate.getTime() <= Date.now()) {
+        setError(
+          'Para agendar a publicação, selecione uma data e hora futura (Horário de Brasília).'
+        )
+        return
+      }
+    } else if (targetMode === 'now') {
+      const currentParsed = fromBrazilDateTimeLocal(publishedAt)
+      if (currentParsed && currentParsed.getTime() > Date.now()) {
+        overridePublishedAt = toBrazilDateTimeLocal(new Date())
+        setPublishedAt(overridePublishedAt)
+      }
+    }
+
     isSubmittingOrDoneRef.current = true
     if (autoSaveTimerRef.current) {
       clearTimeout(autoSaveTimerRef.current)
@@ -463,7 +570,8 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
     setLoading(true)
     setError('')
     setSuccess('')
-    setPublished(publishTarget)
+    setPublishMode(targetMode)
+    setPublished(targetMode !== 'draft')
 
     try {
       // Aguarda eventual auto-save em andamento para não criar rascunho duplicado / conflito de slug
@@ -471,7 +579,7 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         await autoSavePromiseRef.current
       }
 
-      const payload = buildPayload(publishTarget)
+      const payload = buildPayload(targetMode, overridePublishedAt)
       const targetId = draftIdRef.current || (isEditing ? initialData.id : null)
       const url = targetId ? `/api/admin/posts/${targetId}` : '/api/admin/posts'
       const method = targetId ? 'PUT' : 'POST'
@@ -488,17 +596,22 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         throw new Error(data.error || 'Erro ao salvar artigo.')
       }
 
-      // Limpa rascunho local após publicar ou salvar com sucesso
+      // Limpa rascunho local após publicar, agendar ou salvar com sucesso
       try {
         localStorage.removeItem(storageKey)
         localStorage.removeItem('lavras_post_draft_new')
       } catch {}
 
-      setSuccess(
-        publishTarget
-          ? 'Matéria publicada no site com sucesso!'
-          : 'Rascunho salvo no servidor com sucesso!'
-      )
+      if (targetMode === 'schedule') {
+        const scheduledDate = fromBrazilDateTimeLocal(overridePublishedAt ?? publishedAt)
+        const whenLabel = scheduledDate ? formatBrDateTime(scheduledDate) : publishedAt
+        setSuccess(`Matéria agendada para ${whenLabel} (Horário de Brasília)!`)
+      } else if (targetMode === 'now') {
+        setSuccess('Matéria publicada no site com sucesso!')
+      } else {
+        setSuccess('Rascunho salvo no servidor com sucesso!')
+      }
+
       setTimeout(() => {
         router.push('/admin/posts')
         router.refresh()
@@ -508,18 +621,34 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
       setLoading(false)
       setError(
         err.message ||
-          'Erro de conexão ao publicar. Seus dados continuam salvos localmente neste aparelho.'
+          'Erro de conexão ao salvar. Seus dados continuam salvos localmente neste aparelho.'
       )
     }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // Se já estava publicado, respeita o checkbox (permite despublicar ou manter publicado);
-    // Se for rascunho ou novo post, o botão principal sempre publica!
-    const targetPublish = isEditing && initialData.published ? published : true
-    await submitPost(targetPublish)
+    if (publishMode === 'schedule') {
+      await submitPost('schedule')
+      return
+    }
+    await submitPost('now')
   }
+
+  const parsedScheduleDate = fromBrazilDateTimeLocal(publishedAt)
+  const hasMounted = Boolean(minScheduleDateTime)
+  const isScheduledDateFuture = Boolean(
+    hasMounted && parsedScheduleDate && parsedScheduleDate.getTime() > Date.now()
+  )
+  const formattedSchedulePreview = parsedScheduleDate
+    ? formatBrDateTime(parsedScheduleDate)
+    : ''
+  const todayAt18Br = hasMounted ? getBrazilPresetDateTime(0, 18, 0) : ''
+  const isToday18Future = Boolean(
+    hasMounted &&
+      fromBrazilDateTimeLocal(todayAt18Br) &&
+      fromBrazilDateTimeLocal(todayAt18Br)!.getTime() > Date.now()
+  )
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5 pb-20 md:pb-6">
@@ -538,9 +667,22 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
               <h1 className="font-archivo-black text-xl sm:text-2xl text-editorial-black">
                 {isEditing || draftId ? 'Editar Notícia' : 'Nova Notícia'}
               </h1>
-              {draftId && !published && (
+              {publishMode === 'draft' && (draftId || isEditing) && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
                   Rascunho
+                </span>
+              )}
+              {publishMode === 'schedule' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  <Clock size={11} />
+                  <span>
+                    Agendado{formattedSchedulePreview ? ` · ${formattedSchedulePreview}` : ''}
+                  </span>
+                </span>
+              )}
+              {publishMode === 'now' && isEditing && initialData.published && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  Publicado
                 </span>
               )}
             </div>
@@ -588,29 +730,44 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
           <button
             type="button"
             disabled={loading}
-            onClick={() => submitPost(false)}
+            onClick={() => submitPost('draft')}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors disabled:opacity-50"
           >
             <FileEdit size={14} />
             <span>Salvar Rascunho</span>
           </button>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-2.5 rounded-lg shadow hover:shadow-md transition-all active:scale-95 disabled:opacity-50"
-          >
-            <Send size={15} />
-            <span>
-              {loading
-                ? 'Publicando...'
-                : isEditing && initialData.published
-                ? published
+          {publishMode === 'schedule' ? (
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-2.5 rounded-lg shadow hover:shadow-md transition-all active:scale-95 disabled:opacity-50"
+            >
+              <CalendarClock size={15} />
+              <span>
+                {loading
+                  ? 'Agendando...'
+                  : isEditing && initialData.published
+                  ? 'Atualizar Agendamento'
+                  : 'Agendar Publicação'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-2 bg-primary hover:bg-primary-dark text-white text-xs sm:text-sm font-bold uppercase tracking-wider px-5 py-2.5 rounded-lg shadow hover:shadow-md transition-all active:scale-95 disabled:opacity-50"
+            >
+              <Send size={15} />
+              <span>
+                {loading
+                  ? 'Publicando...'
+                  : isEditing && initialData.published && publishMode === 'now'
                   ? 'Atualizar Artigo'
-                  : 'Mover para Rascunho'
-                : 'Publicar Artigo'}
-            </span>
-          </button>
+                  : 'Publicar Artigo'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -851,29 +1008,159 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
               />
             </div>
 
-            {/* Data e Hora de Publicação (Horário de Brasília) */}
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
+            {/* Quando Publicar (Publicar agora / Agendar / Rascunho) */}
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <label className="block text-xs font-archivo font-bold uppercase tracking-wider text-slate-700">
+                Quando publicar?
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => handleSelectPublishMode('now')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1 px-2 py-2 rounded-md text-[11px] font-bold transition-all ${
+                    publishMode === 'now'
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-white/80'
+                  }`}
+                >
+                  <Send size={13} className="shrink-0" />
+                  <span className="truncate">Publicar agora</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectPublishMode('schedule')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1 px-2 py-2 rounded-md text-[11px] font-bold transition-all ${
+                    publishMode === 'schedule'
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-white/80'
+                  }`}
+                >
+                  <CalendarClock size={13} className="shrink-0" />
+                  <span className="truncate">Agendar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectPublishMode('draft')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1 px-2 py-2 rounded-md text-[11px] font-bold transition-all ${
+                    publishMode === 'draft'
+                      ? 'bg-amber-500 text-slate-950 shadow-sm'
+                      : 'text-slate-600 hover:bg-white/80'
+                  }`}
+                >
+                  <FileEdit size={13} className="shrink-0" />
+                  <span className="truncate">Rascunho</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Data e Hora de Publicação / Agendamento (Horário de Brasília) */}
+            <div
+              className={`p-3 rounded-lg border space-y-2 transition-colors ${
+                publishMode === 'schedule'
+                  ? 'bg-indigo-50/70 border-indigo-200'
+                  : 'bg-slate-50 border-slate-200/80'
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <label className="block text-xs font-archivo font-bold uppercase tracking-wider text-slate-700">
-                  Data e Hora da Publicação
+                  {publishMode === 'schedule'
+                    ? 'Agendar para (Data e Hora)'
+                    : 'Data e Hora da Publicação'}
                 </label>
                 <button
                   type="button"
-                  onClick={() => setPublishedAt(toBrazilDateTimeLocal(new Date()))}
+                  onClick={() => {
+                    const nowLocal = toBrazilDateTimeLocal(new Date())
+                    setPublishedAt(nowLocal)
+                    if (publishMode === 'schedule') {
+                      setPublishMode('now')
+                      setPublished(true)
+                    }
+                  }}
                   className="text-[11px] font-bold text-primary hover:underline shrink-0"
                 >
                   Usar agora
                 </button>
               </div>
+
               <input
                 type="datetime-local"
+                min={publishMode === 'schedule' ? minScheduleDateTime : undefined}
                 value={publishedAt}
-                onChange={(e) => setPublishedAt(e.target.value)}
+                onChange={(e) => handlePublishedAtChange(e.target.value)}
                 className="w-full text-base sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-none focus:border-blue-royal bg-white"
               />
-              <p className="text-[11px] text-slate-500">
-                Horário de Brasília. Você pode escolher uma data/hora específica já ao criar o artigo.
-              </p>
+
+              {publishMode === 'schedule' && hasMounted && (
+                <>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPublishedAt(getPlusHoursBrLocal(1))}
+                      className="px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-colors"
+                    >
+                      +1 hora
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isToday18Future}
+                      title={
+                        isToday18Future
+                          ? 'Agendar para hoje às 18h (Brasília)'
+                          : 'O horário de hoje às 18h já passou'
+                      }
+                      onClick={() => setPublishedAt(todayAt18Br)}
+                      className="px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Hoje às 18h
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPublishedAt(getBrazilPresetDateTime(1, 8, 0))}
+                      className="px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-colors"
+                    >
+                      Amanhã às 08h
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPublishedAt(getBrazilPresetDateTime(1, 12, 0))}
+                      className="px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-colors"
+                    >
+                      Amanhã às 12h
+                    </button>
+                  </div>
+
+                  {isScheduledDateFuture ? (
+                    <div className="p-2.5 rounded-md bg-indigo-100/80 border border-indigo-200 text-[11px] text-indigo-950 font-medium leading-relaxed flex items-start gap-2">
+                      <CalendarClock size={14} className="text-indigo-700 shrink-0 mt-0.5" />
+                      <span>
+                        Agendado para <strong>{formattedSchedulePreview}</strong> (Horário de Brasília) — ficará oculto até essa hora e entrará no ar automaticamente.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] text-amber-900 font-medium flex items-start gap-2">
+                      <AlertCircle size={14} className="text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        Escolha uma data e hora futura (depois do horário atual) para agendar a publicação.
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {publishMode === 'now' && (
+                <p className="text-[11px] text-slate-500">
+                  Horário de Brasília. Ao escolher uma data e hora futura, alterna automaticamente para <strong>Agendar</strong>.
+                </p>
+              )}
+
+              {publishMode === 'draft' && (
+                <p className="text-[11px] text-amber-800 font-medium">
+                  Salvo como rascunho invisível aos leitores até você clicar em <strong>Publicar Artigo</strong> ou <strong>Agendar</strong>.
+                </p>
+              )}
             </div>
 
             {/* Featured toggle */}
@@ -890,27 +1177,9 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
                     ★ Destaque Principal na Capa (Foto Grande)
                   </span>
                   <span className="text-[11px] text-slate-500 block mt-0.5">
-                    Coloca esta matéria na foto grande do topo (e move o destaque anterior para Últimas Notícias).
-                  </span>
-                </div>
-              </label>
-            </div>
-
-            {/* Published toggle */}
-            <div className="pt-2 border-t border-slate-100">
-              <label className="flex items-start gap-2.5 cursor-pointer select-none py-1">
-                <input
-                  type="checkbox"
-                  checked={published}
-                  onChange={(e) => setPublished(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-600 shrink-0"
-                />
-                <div>
-                  <span className="font-bold text-xs text-editorial-black block">
-                    Publicar imediatamente no site
-                  </span>
-                  <span className="text-[11px] text-slate-500 block mt-0.5">
-                    Se desmarcado, ficará salvo como rascunho invisível aos leitores.
+                    {publishMode === 'schedule'
+                      ? 'Mantém o destaque atual da capa até o horário agendado e promove esta matéria automaticamente quando entrar no ar.'
+                      : 'Coloca esta matéria na foto grande do topo (e move o destaque anterior para Últimas Notícias).'}
                   </span>
                 </div>
               </label>
@@ -1003,27 +1272,39 @@ export default function PostEditorForm({ initialData = {}, isEditing = false }: 
         </div>
       </div>
 
-      {/* Barra Fixa Mobile no Rodapé para Salvar Rascunho ou Publicar facilmente */}
+      {/* Barra Fixa Mobile no Rodapé para Salvar Rascunho, Agendar ou Publicar facilmente */}
       <div className="md:hidden fixed inset-x-0 bottom-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-3 py-2.5 flex items-center gap-2 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
         <button
           type="button"
           disabled={loading}
-          onClick={() => submitPost(false)}
+          onClick={() => submitPost('draft')}
           className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-700 active:scale-95 transition-all disabled:opacity-50"
         >
           <FileEdit size={14} />
           <span>Rascunho</span>
         </button>
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => submitPost(true)}
-          className="flex-[1.5] inline-flex items-center justify-center gap-1.5 bg-primary hover:bg-primary-dark text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-lg shadow active:scale-95 transition-all disabled:opacity-50"
-        >
-          <Send size={14} />
-          <span>{loading ? 'Salvando...' : 'Publicar Agora'}</span>
-        </button>
+        {publishMode === 'schedule' ? (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => submitPost('schedule')}
+            className="flex-[1.5] inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-lg shadow active:scale-95 transition-all disabled:opacity-50"
+          >
+            <CalendarClock size={14} />
+            <span>{loading ? 'Agendando...' : 'Agendar'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => submitPost('now')}
+            className="flex-[1.5] inline-flex items-center justify-center gap-1.5 bg-primary hover:bg-primary-dark text-white text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-lg shadow active:scale-95 transition-all disabled:opacity-50"
+          >
+            <Send size={14} />
+            <span>{loading ? 'Salvando...' : 'Publicar Agora'}</span>
+          </button>
+        )}
       </div>
     </form>
   )

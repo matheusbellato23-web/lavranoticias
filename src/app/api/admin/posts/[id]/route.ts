@@ -43,11 +43,19 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       featured,
       published,
       publishedAt,
+      scheduleMode,
+      publishNow,
     } = body
 
     const existing = await prisma.post.findUnique({ where: { id: params.id } })
     if (!existing) {
       return NextResponse.json({ error: 'Artigo não encontrado' }, { status: 404 })
+    }
+
+    const now = new Date()
+    const parsedPublishedAt = fromBrazilDateTimeLocal(publishedAt)
+    if (publishedAt !== undefined && String(publishedAt).trim() !== '' && !parsedPublishedAt) {
+      return NextResponse.json({ error: 'Data e hora informadas são inválidas.' }, { status: 400 })
     }
 
     const data: any = {}
@@ -75,24 +83,60 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       touchedCategorySlugs = validCategories.map((c) => c.slug)
     }
     if (featured !== undefined) {
-      const isFeatured = Boolean(featured)
-      data.featured = isFeatured
-      if (isFeatured) {
-        await prisma.post.updateMany({
-          where: { featured: true, NOT: { id: params.id } },
-          data: { featured: false },
-        })
+      data.featured = Boolean(featured)
+    }
+
+    if (publishNow === true) {
+      data.published = true
+      data.publishedAt = now
+    } else if (scheduleMode === 'schedule') {
+      const targetScheduledDate = parsedPublishedAt || existing.publishedAt
+      if (!targetScheduledDate || new Date(targetScheduledDate).getTime() <= now.getTime()) {
+        return NextResponse.json(
+          { error: 'Para agendar a publicação, informe uma data e hora futura (Horário de Brasília).' },
+          { status: 400 }
+        )
+      }
+      data.published = true
+      data.publishedAt = targetScheduledDate
+    } else {
+      if (parsedPublishedAt) {
+        data.publishedAt = parsedPublishedAt
+      }
+      if (scheduleMode === 'draft') {
+        data.published = false
+      } else if (scheduleMode === 'now') {
+        data.published = true
+        if (!parsedPublishedAt && existing.publishedAt.getTime() > now.getTime()) {
+          data.publishedAt = now
+        }
+      } else if (published !== undefined) {
+        data.published = Boolean(published)
+        if (published && !existing.published && !parsedPublishedAt) {
+          data.publishedAt = now
+        }
       }
     }
-    const parsedPublishedAt = fromBrazilDateTimeLocal(publishedAt)
-    if (parsedPublishedAt) {
-      data.publishedAt = parsedPublishedAt
-    }
-    if (published !== undefined) {
-      data.published = Boolean(published)
-      if (published && !existing.published && !parsedPublishedAt) {
-        data.publishedAt = new Date()
-      }
+
+    const effectivePublished =
+      data.published !== undefined ? Boolean(data.published) : existing.published
+    const effectivePublishedAt = (data.publishedAt as Date | undefined) || existing.publishedAt
+    const effectiveFeatured =
+      data.featured !== undefined ? Boolean(data.featured) : existing.featured
+
+    if (
+      effectiveFeatured &&
+      effectivePublished &&
+      new Date(effectivePublishedAt).getTime() <= now.getTime()
+    ) {
+      await prisma.post.updateMany({
+        where: {
+          featured: true,
+          publishedAt: { lte: now },
+          NOT: { id: params.id },
+        },
+        data: { featured: false },
+      })
     }
 
     const updated = await prisma.post.update({
@@ -108,6 +152,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       revalidatePath(`/categoria/${s}`)
     }
     revalidatePath('/sitemap.xml')
+    revalidatePath('/sitemap-news.xml')
 
     return NextResponse.json({ success: true, post: updated })
   } catch (error: any) {

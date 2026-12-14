@@ -4,6 +4,7 @@ import { getCurrentAdmin } from '@/lib/auth'
 import { getSiteSeoSettings } from '@/lib/seo'
 import { fetchGa4HomeDashboard, type Ga4DailyPoint } from '@/lib/analytics-report'
 import { formatBrDate, BRAZIL_TIMEZONE } from '@/lib/date'
+import { getPublicPostWhere } from '@/lib/posts'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -71,6 +72,7 @@ export async function GET(request: Request) {
     const now = new Date()
     const pastDate = new Date(now)
     pastDate.setDate(pastDate.getDate() - days)
+    const publicWhere = getPublicPostWhere(now)
 
     const [
       gaHome,
@@ -87,12 +89,12 @@ export async function GET(request: Request) {
       postsLast6Months,
     ] = await Promise.all([
       fetchGa4HomeDashboard(seo.gaPropertyId, days),
-      prisma.post.count({ where: { published: true } }),
+      prisma.post.count({ where: publicWhere }),
       prisma.post.count({
-        where: { published: true, publishedAt: { gte: pastDate } },
+        where: { published: true, publishedAt: { gte: pastDate, lte: now } },
       }),
       prisma.post.aggregate({
-        where: { published: true },
+        where: publicWhere,
         _sum: { views: true },
       }),
       prisma.category.count(),
@@ -101,7 +103,7 @@ export async function GET(request: Request) {
       prisma.lead.count(),
       prisma.lead.count({ where: { createdAt: { gte: pastDate } } }),
       prisma.post.findMany({
-        where: { published: true },
+        where: publicWhere,
         orderBy: [{ views: 'desc' }, { publishedAt: 'desc' }],
         take: 10,
         select: {
@@ -115,7 +117,7 @@ export async function GET(request: Request) {
       prisma.category.findMany({
         select: {
           name: true,
-          _count: { select: { posts: { where: { published: true } } } },
+          _count: { select: { posts: { where: publicWhere } } },
         },
         orderBy: { posts: { _count: 'desc' } },
         take: 10,
@@ -125,6 +127,7 @@ export async function GET(request: Request) {
           published: true,
           publishedAt: {
             gte: new Date(now.getFullYear(), now.getMonth() - 5, 1),
+            lte: now,
           },
         },
         select: { publishedAt: true },

@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { formatBrDate } from '@/lib/date'
+import { formatBrDateTime } from '@/lib/date'
+import { getPostEditorialStatus } from '@/lib/posts'
 import {
   PlusCircle,
   Search,
@@ -14,6 +15,8 @@ import {
   CheckCircle,
   Eye,
   AlertTriangle,
+  Clock,
+  Send,
 } from 'lucide-react'
 
 interface PostListItem {
@@ -47,7 +50,7 @@ export default function AdminPostsListPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'draft'>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'scheduled' | 'draft'>('all')
 
   const fetchPosts = () => {
     setLoading(true)
@@ -119,14 +122,15 @@ export default function AdminPostsListPage() {
         body: JSON.stringify({ featured: updatedFeatured }),
       })
       if (res.ok) {
+        const postStatus = getPostEditorialStatus(post)
         setPosts(
-          posts.map((p) =>
-            p.id === post.id
-              ? { ...p, featured: updatedFeatured }
-              : updatedFeatured
-              ? { ...p, featured: false }
-              : p
-          )
+          posts.map((p) => {
+            if (p.id === post.id) return { ...p, featured: updatedFeatured }
+            if (updatedFeatured && postStatus === 'published' && getPostEditorialStatus(p) === 'published') {
+              return { ...p, featured: false }
+            }
+            return p
+          })
         )
       }
     } catch {
@@ -134,9 +138,32 @@ export default function AdminPostsListPage() {
     }
   }
 
+  const handlePublishNow = async (post: PostListItem) => {
+    if (!confirm(`Publicar a matéria agendada "${post.title}" imediatamente agora?`)) return
+    try {
+      const res = await fetch(`/api/admin/posts/${post.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ publishNow: true }),
+      })
+      if (res.ok) {
+        fetchPosts()
+      } else {
+        const data = await res.json().catch(() => ({}))
+        alert(data.error || 'Erro ao publicar imediatamente.')
+      }
+    } catch {
+      alert('Erro de conexão ao publicar agora.')
+    }
+  }
+
+  const scheduledCount = posts.filter((p) => getPostEditorialStatus(p) === 'scheduled').length
+
   const filteredPosts = posts.filter((p) => {
-    if (statusFilter === 'published') return p.published
-    if (statusFilter === 'draft') return !p.published
+    const status = getPostEditorialStatus(p)
+    if (statusFilter === 'published') return status === 'published'
+    if (statusFilter === 'scheduled') return status === 'scheduled'
+    if (statusFilter === 'draft') return status === 'draft'
     return true
   })
 
@@ -211,6 +238,19 @@ export default function AdminPostsListPage() {
             Publicados
           </button>
           <button
+            onClick={() => setStatusFilter('scheduled')}
+            className={`flex-1 md:flex-initial px-3 py-2 md:py-1.5 rounded text-center inline-flex items-center justify-center gap-1 ${
+              statusFilter === 'scheduled' ? 'bg-white shadow-sm text-indigo-700' : 'text-slate-500'
+            }`}
+          >
+            <span>Agendados</span>
+            {scheduledCount > 0 && (
+              <span className="bg-indigo-100 text-indigo-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                {scheduledCount}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => setStatusFilter('draft')}
             className={`flex-1 md:flex-initial px-3 py-2 md:py-1.5 rounded text-center ${
               statusFilter === 'draft' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500'
@@ -247,7 +287,11 @@ export default function AdminPostsListPage() {
           <>
           {/* Mobile Cards View */}
           <div className="md:hidden divide-y divide-slate-100">
-            {filteredPosts.map((post) => (
+            {filteredPosts.map((post) => {
+              const status = getPostEditorialStatus(post)
+              const viewHref =
+                status === 'published' ? `/noticia/${post.slug}` : `/noticia/${post.slug}?preview=1`
+              return (
               <div key={post.id} className="p-3.5 space-y-2.5">
                 <div className="flex items-start gap-3">
                   {post.coverImage && (
@@ -264,8 +308,9 @@ export default function AdminPostsListPage() {
                     >
                       {post.title}
                     </Link>
-                    <span className="text-[11px] text-slate-400 block mt-0.5">
-                      {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
+                      {status === 'scheduled' ? 'Agendado para ' : ''}
+                      {formatBrDateTime(post.publishedAt)}
                     </span>
                   </div>
                 </div>
@@ -287,18 +332,25 @@ export default function AdminPostsListPage() {
                   ) : null}
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-2">
+                <div className="flex flex-wrap items-center justify-between pt-2 border-t border-slate-100 gap-2">
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleTogglePublish(post)}
-                      className={`text-[11px] font-bold px-2.5 py-1 rounded transition-colors ${
-                        post.published
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
-                    >
-                      {post.published ? 'Publicado' : 'Rascunho'}
-                    </button>
+                    {status === 'scheduled' ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        <Clock size={11} />
+                        <span>Agendado</span>
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => handleTogglePublish(post)}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded transition-colors ${
+                          status === 'published'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {status === 'published' ? 'Publicado' : 'Rascunho'}
+                      </button>
+                    )}
 
                     <button
                       onClick={() => handleToggleFeatured(post)}
@@ -312,11 +364,27 @@ export default function AdminPostsListPage() {
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {status === 'scheduled' && (
+                      <button
+                        onClick={() => handlePublishNow(post)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded"
+                        title="Publicar imediatamente agora"
+                      >
+                        <Send size={12} />
+                        <span>Publicar agora</span>
+                      </button>
+                    )}
                     <Link
-                      href={`/noticia/${post.slug}`}
+                      href={viewHref}
                       target="_blank"
                       className="p-2 text-slate-400 hover:text-blue-royal rounded hover:bg-slate-100"
-                      title="Ver no site"
+                      title={
+                        status === 'published'
+                          ? 'Ver no site'
+                          : status === 'scheduled'
+                          ? 'Pré-visualizar matéria agendada'
+                          : 'Pré-visualizar rascunho'
+                      }
                     >
                       <ExternalLink size={15} />
                     </Link>
@@ -337,7 +405,8 @@ export default function AdminPostsListPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
 
           {/* Desktop Table View */}
@@ -349,12 +418,18 @@ export default function AdminPostsListPage() {
                   <th className="py-3 px-4">Editoria</th>
                   <th className="py-3 px-4 text-center">Destaque</th>
                   <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4">Data</th>
+                  <th className="py-3 px-4">Data / Hora</th>
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-archivo">
-                {filteredPosts.map((post) => (
+                {filteredPosts.map((post) => {
+                  const status = getPostEditorialStatus(post)
+                  const viewHref =
+                    status === 'published'
+                      ? `/noticia/${post.slug}`
+                      : `/noticia/${post.slug}?preview=1`
+                  return (
                   <tr key={post.id} className="hover:bg-slate-50/80 transition-colors">
                     {/* Title + Excerpt */}
                     <td className="py-3.5 px-4 max-w-xs sm:max-w-md">
@@ -419,33 +494,56 @@ export default function AdminPostsListPage() {
                       </button>
                     </td>
 
-                    {/* Published toggle */}
+                    {/* Published / Scheduled / Draft */}
                     <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <button
-                        onClick={() => handleTogglePublish(post)}
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded transition-colors ${
-                          post.published
-                            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {post.published ? 'Publicado' : 'Rascunho'}
-                      </button>
+                      {status === 'scheduled' ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          <Clock size={11} />
+                          <span>Agendado</span>
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => handleTogglePublish(post)}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded transition-colors ${
+                            status === 'published'
+                              ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {status === 'published' ? 'Publicado' : 'Rascunho'}
+                        </button>
+                      )}
                     </td>
 
                     {/* Date */}
                     <td className="py-3.5 px-4 whitespace-nowrap text-slate-500 text-xs">
-                      {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                      {formatBrDateTime(post.publishedAt)}
                     </td>
 
                     {/* Actions */}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
+                        {status === 'scheduled' && (
+                          <button
+                            onClick={() => handlePublishNow(post)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors"
+                            title="Publicar imediatamente agora"
+                          >
+                            <Send size={12} />
+                            <span>Publicar agora</span>
+                          </button>
+                        )}
                         <Link
-                          href={`/noticia/${post.slug}`}
+                          href={viewHref}
                           target="_blank"
                           className="p-1.5 text-slate-400 hover:text-blue-royal rounded hover:bg-slate-100 transition-colors"
-                          title="Ver no site"
+                          title={
+                            status === 'published'
+                              ? 'Ver no site'
+                              : status === 'scheduled'
+                              ? 'Pré-visualizar matéria agendada'
+                              : 'Pré-visualizar rascunho'
+                          }
                         >
                           <ExternalLink size={15} />
                         </Link>
@@ -468,7 +566,8 @@ export default function AdminPostsListPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

@@ -2,7 +2,8 @@ import { prisma } from '@/lib/prisma'
 import { getCurrentAdmin } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { formatBrDate } from '@/lib/date'
+import { formatBrDate, formatBrDateTime } from '@/lib/date'
+import { getPostEditorialStatus, getPublicPostWhere } from '@/lib/posts'
 import {
   FileText,
   Eye,
@@ -24,9 +25,12 @@ export default async function AdminDashboardPage() {
     redirect('/admin/login')
   }
 
+  const now = new Date()
+
   const [
     totalPosts,
     publishedPosts,
+    scheduledPosts,
     draftPosts,
     totalJobs,
     totalEvents,
@@ -35,7 +39,8 @@ export default async function AdminDashboardPage() {
     recentLeads,
   ] = await Promise.all([
     prisma.post.count(),
-    prisma.post.count({ where: { published: true } }),
+    prisma.post.count({ where: getPublicPostWhere(now) }),
+    prisma.post.count({ where: { published: true, publishedAt: { gt: now } } }),
     prisma.post.count({ where: { published: false } }),
     prisma.job.count({ where: { published: true } }),
     prisma.event.count({ where: { published: true } }),
@@ -87,7 +92,8 @@ export default async function AdminDashboardPage() {
               {totalPosts}
             </h3>
             <span className="text-[11px] text-emerald-600 font-medium">
-              {publishedPosts} publicadas ({draftPosts} rascunhos)
+              {publishedPosts} publicadas
+              {scheduledPosts > 0 ? ` · ${scheduledPosts} agendada(s)` : ''} ({draftPosts} rascunhos)
             </span>
           </div>
           <div className="w-12 h-12 rounded-lg bg-red-50 text-primary flex items-center justify-center">
@@ -171,7 +177,13 @@ export default async function AdminDashboardPage() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            {recentPosts.map((post) => (
+            {recentPosts.map((post) => {
+              const status = getPostEditorialStatus(post, now)
+              const viewHref =
+                status === 'published'
+                  ? `/noticia/${post.slug}`
+                  : `/noticia/${post.slug}?preview=1`
+              return (
               <div
                 key={post.id}
                 className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 px-2 rounded transition-colors"
@@ -189,13 +201,22 @@ export default async function AdminDashboardPage() {
                       </span>
                     )}
                     <span
-                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                        post.published
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded inline-flex items-center gap-1 ${
+                        status === 'scheduled'
+                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                          : status === 'published'
                           ? 'bg-emerald-50 text-emerald-700'
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >
-                      {post.published ? 'Publicado' : 'Rascunho'}
+                      {status === 'scheduled' && <Clock size={10} />}
+                      <span>
+                        {status === 'scheduled'
+                          ? 'Agendado'
+                          : status === 'published'
+                          ? 'Publicado'
+                          : 'Rascunho'}
+                      </span>
                     </span>
                   </div>
 
@@ -206,16 +227,20 @@ export default async function AdminDashboardPage() {
                   </Link>
 
                   <span className="text-[11px] text-slate-400 font-archivo">
-                    Publicado em {formatBrDate(post.publishedAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    {status === 'scheduled'
+                      ? `Agendado para ${formatBrDateTime(post.publishedAt)}`
+                      : status === 'published'
+                      ? `Publicado em ${formatBrDateTime(post.publishedAt)}`
+                      : `Rascunho · ${formatBrDateTime(post.publishedAt)}`}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
-                    href={`/noticia/${post.slug}`}
+                    href={viewHref}
                     target="_blank"
                     className="p-1.5 text-slate-400 hover:text-blue-royal rounded hover:bg-slate-100 transition-colors"
-                    title="Visualizar no site público"
+                    title={status === 'published' ? 'Visualizar no site público' : 'Pré-visualizar no site'}
                   >
                     <ExternalLink size={15} />
                   </Link>
@@ -227,7 +252,8 @@ export default async function AdminDashboardPage() {
                   </Link>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
 

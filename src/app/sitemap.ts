@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next'
 import { prisma } from '@/lib/prisma'
 import { SITE_URL } from '@/lib/constants'
+import { getPublicPostWhere } from '@/lib/posts'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +30,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         orderBy: { order: 'asc' },
       }),
       prisma.post.findMany({
-        where: { published: true },
+        where: getPublicPostWhere(now),
         select: { slug: true, updatedAt: true, publishedAt: true },
         orderBy: { publishedAt: 'desc' },
       }),

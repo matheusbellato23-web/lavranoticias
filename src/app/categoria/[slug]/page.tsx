@@ -7,6 +7,7 @@ import Footer from '@/components/layout/Footer'
 import AdBanner from '@/components/ui/AdBanner'
 import { SITE_URL, SITE_NAME, DEFAULT_OG_IMAGE } from '@/lib/constants'
 import { formatBrDate } from '@/lib/date'
+import { getPublicPostWhere } from '@/lib/posts'
 import type { Metadata } from 'next'
 
 export const dynamic = 'force-dynamic'
@@ -135,11 +136,12 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
     notFound()
   }
 
+  const publicWhere = getPublicPostWhere()
   const where =
     category.slug === 'todas-as-noticias'
-      ? { published: true }
+      ? publicWhere
       : {
-          published: true,
+          ...publicWhere,
           OR: [
             { categoryId: category.id },
             { categories: { some: { id: category.id } } },

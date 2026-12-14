@@ -7,8 +7,10 @@ import Footer from '@/components/layout/Footer'
 import AdBanner from '@/components/ui/AdBanner'
 import ShareButtons from '@/components/ui/ShareButtons'
 import { formatArticleHtml } from '@/lib/formatArticleHtml'
-import { formatBrDate } from '@/lib/date'
+import { formatBrDate, formatBrDateTime } from '@/lib/date'
 import { SITE_URL, SITE_NAME, DEFAULT_OG_IMAGE } from '@/lib/constants'
+import { getCurrentAdmin } from '@/lib/auth'
+import { getPostEditorialStatus, getPublicPostWhere, isPostPubliclyVisible } from '@/lib/posts'
 import type { Metadata } from 'next'
 
 export const dynamic = 'force-dynamic'
@@ -16,6 +18,9 @@ export const dynamic = 'force-dynamic'
 interface ArticlePageProps {
   params: {
     slug: string
+  }
+  searchParams?: {
+    preview?: string
   }
 }
 
@@ -25,9 +30,9 @@ export async function generateMetadata({ params }: ArticlePageProps): Promise<Me
     include: { category: true, categories: true },
   })
 
-  if (!post || !post.published) {
+  if (!post || !isPostPubliclyVisible(post)) {
     return {
-      title: 'Notícia indisponível — Lavras Notícia',
+      title: 'Notícia indisponível — Lavras Notícias',
       robots: { index: false, follow: false },
     }
   }
@@ -86,28 +91,43 @@ export async function generateMetadata({ params }: ArticlePageProps): Promise<Me
   }
 }
 
-export default async function ArticlePage({ params }: ArticlePageProps) {
+export default async function ArticlePage({ params, searchParams }: ArticlePageProps) {
   const post = await prisma.post.findUnique({
     where: { slug: params.slug },
     include: { category: true, categories: true },
   })
 
-  if (!post || !post.published) {
+  if (!post) {
     notFound()
   }
 
-  // Non-blocking internal view counter for editorial/report rankings
-  void prisma.post
-    .update({
-      where: { id: post.id },
-      data: { views: { increment: 1 } },
-    })
-    .catch(() => {})
+  const now = new Date()
+  const editorialStatus = getPostEditorialStatus(post, now)
+  const isLive = editorialStatus === 'published'
 
-  // Related posts
+  let isAdminPreview = false
+  if (!isLive) {
+    if (searchParams?.preview === '1' && Boolean(await getCurrentAdmin())) {
+      isAdminPreview = true
+    } else {
+      notFound()
+    }
+  }
+
+  // Non-blocking internal view counter only for live public articles
+  if (isLive) {
+    void prisma.post
+      .update({
+        where: { id: post.id },
+        data: { views: { increment: 1 } },
+      })
+      .catch(() => {})
+  }
+
+  // Related posts (apenas matérias publicadas e com horário já vencido)
   const relatedPosts = await prisma.post.findMany({
     where: {
-      published: true,
+      ...getPublicPostWhere(now),
       NOT: { id: post.id },
     },
     include: { category: true },
@@ -204,6 +224,30 @@ export default async function ArticlePage({ params }: ArticlePageProps) {
         </div>
         <Navbar />
       </header>
+
+      {isAdminPreview && (
+        <div
+          className={`px-4 py-3 text-xs sm:text-sm font-bold text-center border-b ${
+            editorialStatus === 'scheduled'
+              ? 'bg-indigo-600 text-white border-indigo-700'
+              : 'bg-amber-400 text-slate-950 border-amber-500'
+          }`}
+        >
+          <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <span>
+              {editorialStatus === 'scheduled'
+                ? `PRÉ-VISUALIZAÇÃO INTERNA — Agendada para ${formatBrDateTime(post.publishedAt)} (Horário de Brasília) · Ainda invisível ao público`
+                : 'PRÉ-VISUALIZAÇÃO INTERNA — Rascunho · Ainda invisível ao público'}
+            </span>
+            <Link
+              href={`/admin/posts/${post.id}`}
+              className="underline font-extrabold hover:opacity-80"
+            >
+              Editar no Painel →
+            </Link>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto grid max-w-6xl gap-10 px-4 py-8 lg:grid-cols-3">
         <article className="lg:col-span-2">
